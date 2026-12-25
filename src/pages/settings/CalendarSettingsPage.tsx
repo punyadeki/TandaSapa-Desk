@@ -53,7 +53,7 @@ export const CalendarSettingsPage: React.FC<CalendarSettingsPageProps> = ({ sett
               </div>
               <div>
                 <dt className="eyebrow mb-1">Hasil</dt>
-                <dd className={syncStatus.state === 'error' ? 'text-red-600' : 'text-zinc-800'}>{syncStatus.message || '—'}</dd>
+                <dd className={`break-words [overflow-wrap:anywhere] ${syncStatus.state === 'error' ? 'text-red-600' : 'text-zinc-800'}`}>{syncStatus.message || '—'}</dd>
               </div>
             </dl>
           ) : (
@@ -105,7 +105,8 @@ export const CalendarSettingsPage: React.FC<CalendarSettingsPageProps> = ({ sett
             Ekspor {deals.length} event (.ics)
           </Button>
         </div>
-        <div className="flex gap-2">
+        <div className="flex items-center gap-2">
+          {dirty && <span className="text-xs text-amber-700">Perubahan belum disimpan</span>}
           {dirty && (
             <Button variant="ghost" onClick={() => setDraft(settings)}>
               Batalkan
