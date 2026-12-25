@@ -1,0 +1,115 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Only Google accounts on the team list may read or write, and each only what its role allows.
+    // access/members mirrors the active team from Pengaturan → Pengguna: `emails` plus `permsOf` (email → permissions
+    // of that person's role). The app rebuilds it on every user/role change; only manage_users may write it.
+    // The Owner account is hardcoded with every permission so a broken list can never lock everyone out.
+    // The calendar Apps Script uses the Owner's IAM token, which bypasses these rules.
+    function signedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function myEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isOwner() {
+      return signedIn() && myEmail() == 'tandasapainvitation@gmail.com';
+    }
+
+    function acl() {
+      return get(/databases/$(database)/documents/access/members).data;
+    }
+
+    function isMember() {
+      return isOwner() || (signedIn() && myEmail() in acl().get('emails', []));
+    }
+
+    function myPerms() {
+      return acl().get('permsOf', {}).get(myEmail(), []);
+    }
+
+    function can(perm) {
+      return isOwner() || (isMember() && perm in myPerms());
+    }
+
+    function canAny(perms) {
+      return isOwner() || (isMember() && myPerms().hasAny(perms));
+    }
+
+    // Records carry the writer's email; a write claiming someone else is refused
+    function stampedByMe() {
+      return request.resource.data.get('updatedBy', '') == myEmail();
+    }
+
+    function onlyChanges(keys) {
+      return request.resource.data.diff(resource.data).affectedKeys().hasOnly(keys);
+    }
+
+    match /projects/{projectId} {
+      allow read: if isMember();
+      allow create, update: if isMember() && stampedByMe();
+      allow delete: if can('delete_row');
+    }
+
+    match /expenses/{expenseId} {
+      allow read: if canAny(['view_log_ops', 'view_crew_payroll', 'view_financial_reports', 'view_feasibility', 'view_cashflow_escrow']);
+      // Honor kru payments and stock purchases are recorded as expenses too
+      allow create, update: if canAny(['view_log_ops', 'view_crew_payroll', 'view_master_data']) && stampedByMe();
+      // Honor kru may cancel a payment it recorded (sourceId honor:<project>:<slot>) without the general delete right
+      allow delete: if can('delete_row')
+        || (can('view_crew_payroll') && resource.data.get('sourceId', '').matches('honor:.*'));
+    }
+
+    match /users/{userId} {
+      allow read: if isMember();
+      allow create, delete: if can('manage_users');
+      // Everyone may stamp their own login time & Google photo; role, email and status stay with manage_users
+      allow update: if can('manage_users')
+        || (isMember()
+          && resource.data.email.trim().lower() == myEmail()
+          && onlyChanges(['lastLogin', 'avatar', 'updatedAt']));
+    }
+
+    match /access/{docId} {
+      allow read, write: if can('manage_users');
+    }
+
+    match /master_data/{section} {
+      // Bank transfers, petty cash & founder payroll are finance-only; the rest feeds pricing/HPP for everyone who edits projects
+      allow read: if section in ['mutations', 'ledger', 'payrolls']
+        ? canAny(['view_cashflow_escrow', 'view_financial_reports'])
+        : isMember();
+      allow create, update: if stampedByMe() && (
+        section == 'roles' ? can('manage_users')
+        : section in ['mutations', 'ledger', 'payrolls'] ? can('view_cashflow_escrow')
+        : section in ['invoice', 'calendar'] ? can('view_settings')
+        : can('view_master_data')
+      );
+    }
+
+    match /sync/calendar {
+      allow read: if isMember();
+      // The app only raises the "something changed" flag; the Apps Script writes the status
+      allow create: if isMember() && request.resource.data.keys().hasOnly(['dirtyAt']) && request.resource.data.dirtyAt is string;
+      allow update: if isMember() && onlyChanges(['dirtyAt']) && request.resource.data.dirtyAt is string;
+    }
+
+    // Append-only: an entry names the signed-in account, carries the server's time, and can never be edited or removed
+    match /audit_logs/{logId} {
+      allow read: if can('view_audit_trail');
+      allow create: if isMember()
+        && request.resource.data.keys().hasOnly(['id', 'timestamp', 'at', 'email', 'userId', 'userName', 'userRole', 'action', 'entityType', 'entityId', 'details'])
+        && request.resource.data.id == logId
+        && request.resource.data.email == myEmail()
+        && request.resource.data.at == request.time
+        && request.resource.data.action in ['CREATE', 'UPDATE', 'DELETE', 'IMPORT']
+        && request.resource.data.details is string
+        && request.resource.data.details.size() <= 2000;
+      allow update, delete: if false;
+    }
+
+    // Anything not matched above is closed to everyone
+  }
+}

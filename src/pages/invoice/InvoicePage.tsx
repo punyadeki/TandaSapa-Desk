@@ -1,0 +1,156 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Copy, Printer, Wallet, Settings2, ReceiptText } from 'lucide-react';
+import { InvoiceSettings, MasterAddon, MasterPaket, Project } from '../../types';
+import { Card, EmptyState, Segmented } from '../../components/ui/Card';
+import { Button } from '../../components/ui/Button';
+import { Field, Input, Select, Textarea } from '../../components/ui/Field';
+import { useFeedback } from '../../components/ui/Feedback';
+import { buildInvoice, INVOICE_KINDS, InvoiceKind, invoiceWhatsAppText, StampMode } from '../../features/invoice/invoiceModel';
+import { InvoiceDocument } from '../../features/invoice/InvoiceDocument';
+import { formatCurrencyIDR } from '../../utils/formatters';
+import { formatDateShort, isCancelled, isoToday, parseDate, paymentLabel, toIsoDate } from '../../utils/status';
+
+interface InvoicePageProps {
+  projects: Project[];
+  projectId?: string;
+  settings: InvoiceSettings;
+  paketList: MasterPaket[];
+  addonList: MasterAddon[];
+}
+
+const STAMP_OPTIONS: { value: StampMode; label: string }[] = [
+  { value: 'auto', label: 'Otomatis' },
+  { value: 'lunas', label: 'Lunas' },
+  { value: 'dp', label: 'DP' },
+  { value: 'tagihan', label: 'Tagihan' },
+  { value: 'none', label: 'Tanpa' }
+];
+
+export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, settings, paketList, addonList }) => {
+  const navigate = useNavigate();
+  const [, setSearchParams] = useSearchParams();
+  const { toast } = useFeedback();
+
+  const options = useMemo(
+    () => [...projects].filter(p => !isCancelled(p)).sort((a, b) => (b.eventDate || '').localeCompare(a.eventDate || '')),
+    [projects]
+  );
+  const project = projects.find(p => p.id === projectId) || options[0];
+
+  const [kind, setKind] = useState<InvoiceKind>('lengkap');
+  const [stampMode, setStampMode] = useState<StampMode>('auto');
+  const [issueDate, setIssueDate] = useState(isoToday());
+  const [dueDate, setDueDate] = useState('');
+  const [note, setNote] = useState('');
+
+  // Sensible defaults per client & document type
+  useEffect(() => {
+    if (!project) return;
+    const sisa = project.sisaTagihanTotal || 0;
+    const post = project.biayaTambahanPascaAcara || 0;
+    setKind((project.dpAmount || 0) === 0 ? 'dp' : post > 0 && sisa > 0 ? 'hari-h' : 'lengkap');
+    setDueDate('');
+    setNote('');
+  }, [project?.id]);
+
+  useEffect(() => {
+    if (!project) return;
+    // DP is due right away; settlement is due a few days before the event (terms: H-3)
+    if (kind === 'dp') setDueDate(issueDate);
+    else if (kind === 'pelunasan' && project.eventDate) {
+      const d = parseDate(project.eventDate)!;
+      d.setDate(d.getDate() - 3);
+      setDueDate(toIsoDate(d));
+    } else setDueDate(project.eventDate || issueDate);
+  }, [kind, project?.id, issueDate]);
+
+  if (!project) {
+    return (
+      <Card>
+        <EmptyState icon={ReceiptText} title="Belum ada" accent="project." description="Invoice dibuat dari data project. Tambahkan klien lewat tombol “Project baru”." />
+      </Card>
+    );
+  }
+
+  const invoice = buildInvoice(project, { kind, issueDate, dueDate, stampMode, paketList, addonList });
+
+  const copyWhatsApp = async () => {
+    try {
+      await navigator.clipboard.writeText(invoiceWhatsAppText(project, invoice, settings, note));
+      toast('Teks tagihan tersalin — tempel di WhatsApp klien');
+    } catch {
+      toast('Browser menolak akses clipboard', 'error');
+    }
+  };
+
+  return (
+    <div className="grid gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
+      {/* Controls */}
+      <div className="space-y-4 print:hidden xl:sticky xl:top-4 xl:self-start">
+        <Card className="space-y-4 p-5">
+          <Field label="Klien">
+            {id => (
+              <Select id={id} value={project.id} onChange={e => navigate(`/invoice/${e.target.value}`)}>
+                {options.map(p => (
+                  <option key={p.id} value={p.id}>
+                    {p.client} · {p.eventDate ? formatDateShort(p.eventDate) : 'tanpa tanggal'}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <div className="grid grid-cols-3 gap-2 rounded-xl bg-canvas p-3 text-center">
+            <Mini label="Total" value={formatCurrencyIDR(project.totalFinal)} />
+            <Mini label="Dibayar" value={formatCurrencyIDR(invoice.paid)} />
+            <Mini label="Sisa" value={invoice.balance > 0 ? formatCurrencyIDR(invoice.balance) : 'Lunas'} />
+          </div>
+          <p className="text-[11px] text-zinc-400">Status: {paymentLabel(project.paymentStatus)}</p>
+        </Card>
+
+        <Card className="space-y-4 p-5">
+          <Field label="Jenis tagihan">
+            {() => <Segmented<InvoiceKind> layoutId="inv-kind" size="sm" value={kind} onChange={setKind} options={INVOICE_KINDS.map(k => ({ value: k.value, label: k.label }))} />}
+          </Field>
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Tanggal">{id => <Input id={id} type="date" value={issueDate} onChange={e => setIssueDate(e.target.value)} />}</Field>
+            <Field label="Jatuh tempo">{id => <Input id={id} type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} />}</Field>
+          </div>
+          <Field label="Cap status">{() => <Segmented<StampMode> layoutId="inv-stamp" size="sm" value={stampMode} onChange={setStampMode} options={STAMP_OPTIONS} />}</Field>
+          <Field label="Catatan untuk klien" hint="Kosongkan untuk memakai catatan default">
+            {id => <Textarea id={id} rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder={settings.invoiceNotes} />}
+          </Field>
+        </Card>
+
+        <div className="grid gap-2">
+          <Button variant="primary" icon={Printer} onClick={() => window.print()}>
+            Cetak / simpan PDF
+          </Button>
+          <Button icon={Copy} onClick={copyWhatsApp}>
+            Salin teks WhatsApp
+          </Button>
+          <div className="grid grid-cols-2 gap-2">
+            <Button icon={Wallet} onClick={() => setSearchParams({ p: project.id })}>
+              Catat bayar
+            </Button>
+            <Link to="/pengaturan/invoice" className="inline-flex items-center justify-center gap-2 rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:border-zinc-400">
+              <Settings2 className="h-3.5 w-3.5" /> Template
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* Preview */}
+      <div className="overflow-x-auto rounded-3xl bg-zinc-200/50 p-3 sm:p-8 print:overflow-visible print:rounded-none print:bg-transparent print:p-0">
+        <InvoiceDocument project={project} invoice={invoice} settings={settings} note={note} />
+      </div>
+    </div>
+  );
+};
+
+const Mini: React.FC<{ label: string; value: string }> = ({ label, value }) => (
+  <div className="min-w-0">
+    <p className="text-[9px] font-bold uppercase tracking-[0.15em] text-zinc-400">{label}</p>
+    <p className="mt-1 truncate font-mono text-[11px] text-zinc-900">{value}</p>
+  </div>
+);

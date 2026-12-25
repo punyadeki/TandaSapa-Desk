@@ -1,0 +1,202 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens — mirrors tandasapa.id: off-white canvas, monochrome zinc,
+ * serif display type with italic accents, Inter body.
+ *
+ * The blue/indigo/sky/violet/purple scales are remapped to a warm neutral so
+ * legacy screens that still use those utility classes for "primary" accents
+ * render in the brand's monochrome instead of saturated blue.
+ * Emerald / rose / amber stay untouched: they carry status meaning.
+ */
+@theme {
+  --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-display: 'Inter', ui-sans-serif, system-ui, sans-serif;
+  --font-serif: 'Playfair Display', ui-serif, Georgia, serif;
+  --font-elegant: 'Cormorant Garamond', ui-serif, Georgia, serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --color-canvas: #F8F8F8;
+  --color-ivory: #F5F5F0;
+  --color-ink: #1C1B19;
+
+  --color-blue-50: #f7f7f6;
+  --color-blue-100: #efefed;
+  --color-blue-200: #e2e2df;
+  --color-blue-300: #cfcfcb;
+  --color-blue-400: #a3a3a0;
+  --color-blue-500: #71716e;
+  --color-blue-600: #27272a;
+  --color-blue-700: #1c1b19;
+  --color-blue-800: #1c1b19;
+  --color-blue-900: #141412;
+  --color-blue-950: #0c0c0b;
+
+  --color-indigo-50: #f7f7f6;
+  --color-indigo-100: #efefed;
+  --color-indigo-200: #e2e2df;
+  --color-indigo-300: #cfcfcb;
+  --color-indigo-400: #a3a3a0;
+  --color-indigo-500: #71716e;
+  --color-indigo-600: #27272a;
+  --color-indigo-700: #1c1b19;
+  --color-indigo-800: #1c1b19;
+  --color-indigo-900: #141412;
+  --color-indigo-950: #0c0c0b;
+
+  --color-sky-50: #f7f7f6;
+  --color-sky-100: #efefed;
+  --color-sky-200: #e2e2df;
+  --color-sky-300: #cfcfcb;
+  --color-sky-400: #a3a3a0;
+  --color-sky-500: #71716e;
+  --color-sky-600: #3f3f46;
+  --color-sky-700: #27272a;
+  --color-sky-800: #1c1b19;
+  --color-sky-900: #141412;
+  --color-sky-950: #0c0c0b;
+
+  --color-violet-50: #f7f7f6;
+  --color-violet-100: #efefed;
+  --color-violet-200: #e2e2df;
+  --color-violet-300: #cfcfcb;
+  --color-violet-400: #a3a3a0;
+  --color-violet-500: #71716e;
+  --color-violet-600: #3f3f46;
+  --color-violet-700: #27272a;
+  --color-violet-800: #1c1b19;
+  --color-violet-900: #141412;
+  --color-violet-950: #0c0c0b;
+
+  --color-purple-50: #f7f7f6;
+  --color-purple-100: #efefed;
+  --color-purple-200: #e2e2df;
+  --color-purple-300: #cfcfcb;
+  --color-purple-400: #a3a3a0;
+  --color-purple-500: #71716e;
+  --color-purple-600: #3f3f46;
+  --color-purple-700: #27272a;
+  --color-purple-800: #1c1b19;
+  --color-purple-900: #141412;
+  --color-purple-950: #0c0c0b;
+}
+
+@layer base {
+  html, body {
+    @apply bg-canvas text-zinc-800;
+  }
+  body {
+    @apply font-sans antialiased selection:bg-zinc-900 selection:text-white;
+    font-feature-settings: 'cv11', 'ss01';
+  }
+  h1, h2, h3, h4, h5, h6 {
+    @apply font-display tracking-tight text-zinc-900;
+  }
+  input:focus, textarea:focus, select:focus {
+    @apply border-zinc-900 ring-1 ring-zinc-900 outline-none;
+  }
+  button {
+    cursor: pointer;
+  }
+  :where(a, button, summary, [role='button'], [tabindex]:not([tabindex='-1'])):focus-visible {
+    outline: 2px solid var(--color-zinc-900);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* Tiny, wide-tracked uppercase label used across tandasapa.id */
+  .eyebrow {
+    @apply text-[10px] font-bold uppercase tracking-[0.2em] text-zinc-500;
+  }
+  .btn-pill {
+    @apply inline-flex items-center justify-center gap-2 rounded-full bg-zinc-900 px-5 py-2.5 text-[11px] font-bold uppercase tracking-[0.15em] text-white shadow-lg shadow-zinc-900/10 transition-colors hover:bg-zinc-700 disabled:opacity-50;
+  }
+  .btn-ghost {
+    @apply inline-flex items-center justify-center gap-2 rounded-full border border-zinc-200 bg-white px-4 py-2 text-xs font-medium text-zinc-700 transition-colors hover:border-zinc-400 hover:text-zinc-900;
+  }
+  .card {
+    @apply rounded-2xl border border-zinc-200/80 bg-white;
+  }
+}
+
+/* Entrance motion for modals and for legacy `animate-in` usages (tailwindcss-animate is not installed) */
+@keyframes ts-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ts-modal-in {
+  from { opacity: 0; transform: translateY(16px) scale(0.98); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes ts-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.animate-in {
+  animation: ts-fade-up 0.22s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.modal-enter {
+  animation: ts-modal-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.overlay-enter {
+  animation: ts-fade 0.2s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .animate-in, .modal-enter, .overlay-enter { animation: none; }
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d4d4d8;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #a1a1aa;
+}
+
+/* Printing: the shell marks its chrome with `print:hidden`; only the document itself remains */
+@page {
+  size: A4;
+  margin: 12mm;
+}
+@media print {
+  html,
+  body {
+    background: white !important;
+  }
+  #printable-invoice {
+    box-shadow: none !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+  }
+}
+
+.toggle-checkbox:checked {
+  right: 0;
+  border-color: #18181b;
+}
+.toggle-checkbox:checked + .toggle-label {
+  background-color: #18181b;
+}
+.toggle-checkbox {
+  top: 0;
+  left: 0;
+  transition: all 0.2s ease-in-out;
+}
+.toggle-checkbox:checked {
+  transform: translateX(100%);
+}
+
+/* Jendela macOS: tombol merah/kuning/hijau menumpang di atas sidebar */
+.os-mac .titlebar-inset {
+  padding-top: 3.25rem;
+}

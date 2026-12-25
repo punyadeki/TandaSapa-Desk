@@ -1,0 +1,84 @@
+# Setiap perubahan di main dites. Kalau versi di package.json belum pernah dirilis, aplikasinya dibuat dan
+# dirilis otomatis; aplikasi yang sudah terpasang akan menawarkan pembaruan.
+name: Rilis
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: rilis
+  cancel-in-progress: false
+
+jobs:
+  mac:
+    # Runner Intel: antreannya lebih pendek dari Apple Silicon, dan tetap bisa membuat aplikasi untuk keduanya
+    runs-on: macos-15-intel
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Cek versi
+        id: versi
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(node -p "require('./package.json').version")
+          if gh release view "v$V" >/dev/null 2>&1; then
+            echo "Versi $V sudah dirilis. Naikkan versi di package.json untuk merilis lagi." >> "$GITHUB_STEP_SUMMARY"
+            echo "baru=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "baru=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Pasang target Intel dan Apple Silicon
+        if: steps.versi.outputs.baru == 'true'
+        run: rustup target add x86_64-apple-darwin aarch64-apple-darwin
+      # Hasil kompilasi pustaka Rust disimpan, jadi rilis berikutnya jauh lebih cepat
+      - uses: Swatinem/rust-cache@v2
+        if: steps.versi.outputs.baru == 'true'
+        with:
+          workspaces: src-tauri
+          cache-on-failure: true
+      - if: steps.versi.outputs.baru == 'true'
+        run: |
+          npm ci
+          npm run lint
+      - name: Cek kunci rilis
+        id: kunci
+        if: steps.versi.outputs.baru == 'true'
+        env:
+          KUNCI: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+        run: |
+          if [ -n "$KUNCI" ]; then echo "ada=true" >> "$GITHUB_OUTPUT"; else
+            echo "ada=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Secret TAURI_SIGNING_PRIVATE_KEY belum dipasang. Hanya versi coba yang dibuat, tanpa rilis dan pembaruan otomatis."
+          fi
+      - name: Buat versi coba (tanpa kunci rilis)
+        if: steps.kunci.outputs.ada == 'false'
+        run: npx tauri build --target universal-apple-darwin --config '{"bundle":{"createUpdaterArtifacts":false}}'
+      - name: Simpan versi coba
+        if: steps.kunci.outputs.ada == 'false'
+        uses: actions/upload-artifact@v4
+        with:
+          name: versi-coba
+          path: src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+          if-no-files-found: error
+          retention-days: 14
+      - name: Buat dan rilis
+        if: steps.kunci.outputs.ada == 'true'
+        uses: tauri-apps/tauri-action@v1
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
+        with:
+          tagName: v__VERSION__
+          releaseName: TandaSapa Desk __VERSION__
+          generateReleaseNotes: true
+          args: --target universal-apple-darwin
