@@ -1,19 +1,21 @@
 /**
- * Official Tandasapa price list 2026 (Soft Opening), as published in the client-facing PDF.
+ * Official Tandasapa price list 2026 (Soft Opening, versi B), as published in the client-facing PDF.
  * Defaults for new projects and fallback rates read from here; the editable source of truth
  * at runtime is Master Data (Firestore `master_data`), which was aligned to these values.
  */
 export const PRICELIST_2026 = {
   packages: {
     Basic: { price: 1_500_000, quota: 50, hours: 3 },
-    Standard: { price: 3_500_000, quota: 200, hours: 3 },
-    Premium: { price: 4_500_000, quota: 400, hours: 5 }
+    Standard: { price: 2_800_000, quota: 200, hours: 3 },
+    Premium: { price: 5_000_000, quota: 400, hours: 5 }
   },
   quotaBlockPax: 50,
   quotaBlockStandard: 150_000,
   quotaBlockPremium: 230_000,
   upgradeRsvp: 500_000,
   extraDevicePerUnit: 1_000_000,
+  /** One check-in device serves at most this many guests; above it an extra device is mandatory */
+  maxGuestsPerDevice: 300,
   overtimeSpvPerHour: 150_000,
   overtimeOperatorPerHourPerDevice: 100_000,
   manualCallPerGuest: 3_000,

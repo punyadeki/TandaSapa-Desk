@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, Check, ChevronDown, Plus, RefreshCw, Trash2 } from 'lucide-react';
 import { ConsumableStockItem, CostingParams, MasterBahanDanSubs, MasterCrewRate, MasterPaket, MasterPeralatan, PaketRecipe } from '../types';
+import { PRICELIST_2026 } from '../data/pricelist';
 import { formatCurrencyIDR } from '../utils/formatters';
 import { applyCosting, computePaketCosting, CostLine, deriveUnitCosts, recipeFor, DEFAULT_RECIPES } from '../utils/paketCosting';
 
@@ -20,7 +21,9 @@ interface MasterPaketPageProps {
 }
 
 const HPP_KEYS: CostLine['key'][] = ['hppGajiSpv', 'hppGajiCrew', 'hppBackend', 'hppBahan', 'hppWaGateway', 'hppOps', 'hppDepresiasi'];
-const storedTotal = (p: MasterPaket) => HPP_KEYS.reduce((s, k) => s + (Number(p[k]) || 0), 0);
+// hppGajiCrew disimpan per operator, jadi dikalikan jumlah operator paket
+const storedTotal = (p: MasterPaket) =>
+  HPP_KEYS.reduce((s, k) => s + (Number(p[k]) || 0) * (k === 'hppGajiCrew' ? recipeFor(p).operatorCount : 1), 0);
 
 const LINE_TONES: Record<CostLine['key'], string> = {
   hppGajiSpv: 'bg-zinc-900',
@@ -85,7 +88,7 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
       serviceType: 'Paket Digital Guestbook',
       deskripsi: '',
       maxQuota: 200,
-      harga: 3_500_000,
+      harga: PRICELIST_2026.packages.Standard.price,
       durationHours: 3,
       recipe: { ...DEFAULT_RECIPES.Standard }
     };
@@ -120,7 +123,7 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
         <div className="grid grid-cols-2 gap-px bg-white/10 lg:grid-cols-4">
           <ParamInput label="Target event / bulan" value={costingParams.targetEventsPerMonth} suffix="event" onChange={v => setParam('targetEventsPerMonth', Math.max(1, v))} hint="Pembagi penyusutan & biaya rutin" />
           <ParamInput label="Konsumsi kru / porsi" value={costingParams.mealCostPerPortion} prefix="Rp" onChange={v => setParam('mealCostPerPortion', v)} hint="Makan kru di venue" />
-          <ParamInput label="Biaya WA / pesan" value={costingParams.waCostPerMessage} prefix="Rp" onChange={v => setParam('waCostPerMessage', v)} hint="Gateway SenderBlast" />
+          <ParamInput label="Biaya WA / pesan" value={costingParams.waCostPerMessage} prefix="Rp" onChange={v => setParam('waCostPerMessage', v)} hint="Tarif per pesan terkirim" />
           <ParamRead label="Stiker thermal / pcs" value={formatCurrencyIDR(units.stickerUnit)} hint="Roll 450 stiker" to="/master/stok" />
           <ParamRead label="Kartu nama / pcs" value={formatCurrencyIDR(units.namecardUnit)} hint="Box 100 lembar" to="/master/stok" />
           <ParamRead
@@ -172,7 +175,7 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
               exit={{ opacity: 0 }}
               className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-5 md:flex-row md:items-center md:justify-between"
             >
-              <p className="text-sm text-zinc-700">HPP paket sudah diperbarui. Project yang sudah ada masih memakai snapshot HPP lama.</p>
+              <p className="text-sm text-zinc-700">HPP paket sudah diperbarui. Project yang sudah ada masih memakai snapshot HPP lama. Kalibrasi tidak mengubah harga project yang sudah deal.</p>
               <button onClick={onRecalibrateAllProjects} className="btn-ghost shrink-0">
                 <RefreshCw className="h-3.5 w-3.5" /> Kalibrasi ulang {projectsCount} project
               </button>

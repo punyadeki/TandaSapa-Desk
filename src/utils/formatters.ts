@@ -1,3 +1,4 @@
+import { PRICELIST_2026 } from '../data/pricelist';
 import { Project } from '../types';
 import { isoToday } from './status';
 
@@ -195,7 +196,7 @@ export function parseSpreadsheetText(text: string): Partial<Project>[] {
     let serviceType = 'Paket Digital Guestbook';
     let packageName = 'Standard';
     let guestCount = 350;
-    let basePrice = 3500000;
+    let basePrice: number = PRICELIST_2026.packages.Standard.price;
 
     const col8IsService = (cols[8] || '').includes('Paket') || (cols[8] || '').includes('RSVP') || (cols[8] || '').includes('Custom') || (cols[8] || '').includes('Digital');
     if (col8IsService) {
@@ -203,7 +204,7 @@ export function parseSpreadsheetText(text: string): Partial<Project>[] {
       serviceType = (cols[8] as any) || 'Paket Digital Guestbook';
       packageName = (cols[9] as any) || 'Standard';
       guestCount = parseInt(cols[11]?.replace(/[^\d]/g, ''), 10) || 350;
-      basePrice = parseInt(cols[13]?.replace(/[^\d]/g, ''), 10) || 3500000;
+      basePrice = parseInt(cols[13]?.replace(/[^\d]/g, ''), 10) || PRICELIST_2026.packages.Standard.price;
     } else {
       // Current CSV layout with WO and Source of Client
       weddingOrganizer = cols[8] || '';
@@ -211,7 +212,7 @@ export function parseSpreadsheetText(text: string): Partial<Project>[] {
       serviceType = (cols[10] as any) || 'Paket Digital Guestbook';
       packageName = (cols[11] as any) || 'Standard';
       guestCount = parseInt(cols[13]?.replace(/[^\d]/g, ''), 10) || 350;
-      basePrice = parseInt(cols[15]?.replace(/[^\d]/g, ''), 10) || 3500000;
+      basePrice = parseInt(cols[15]?.replace(/[^\d]/g, ''), 10) || PRICELIST_2026.packages.Standard.price;
     }
 
     const dpAmount = parseInt(cols[43]?.replace(/[^\d]/g, ''), 10) || 500000;

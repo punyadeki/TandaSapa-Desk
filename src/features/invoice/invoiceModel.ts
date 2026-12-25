@@ -78,8 +78,9 @@ export function buildInvoice(
   });
   if ((project.addonQuotaBlocks || 0) > 0) {
     const blocks = project.addonQuotaBlocks || 0;
+    const rsvpWholeList = project.packageName !== 'Premium' && Boolean(project.upgradeRsvpManagement) && blocks * 50 >= (project.guestCount || 0);
     lines.push({
-      description: `Tambahan kuota tamu (${blocks * 50} tamu)`,
+      description: rsvpWholeList ? 'Kuota RSVP seluruh tamu' : `Tambahan kuota tamu (${blocks * 50} tamu)`,
       detail: `Total ${project.guestCount || 0} tamu`,
       qty: `${blocks} × 50 tamu`,
       unitPrice: Math.round((project.addonQuotaPrice || 0) / blocks),

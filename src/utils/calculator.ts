@@ -174,6 +174,28 @@ export function getStoredPaket(): MasterPaket[] {
   return MASTER_PAKET_DATA;
 }
 
+const isPremiumPackage = (name?: string) => name === 'Premium' || name === 'VIP Platinum' || name === 'Exclusive';
+
+/**
+ * Add-on kuota tamu sesuai pricelist: tamu di atas kuota paket ditagih per 50. Standard dengan Upgrade RSVP
+ * ditagih untuk SELURUH tamu dengan tarif Premium, karena semua tamu menerima pesan RSVP.
+ */
+export function quotaAddon(
+  p: { packageName?: string; guestCount?: number; baseQuota?: number; upgradeRsvpManagement?: boolean },
+  rates: { standard: number; premium: number }
+): { blocks: number; price: number; wholeGuestList: boolean } {
+  const guests = p.guestCount || 0;
+  const premium = isPremiumPackage(p.packageName);
+  const wholeGuestList = !premium && Boolean(p.upgradeRsvpManagement);
+  const pax = wholeGuestList ? guests : Math.max(0, guests - (p.baseQuota || 0));
+  const blocks = Math.ceil(pax / PRICELIST_2026.quotaBlockPax);
+  return { blocks, price: blocks * (premium || wholeGuestList ? rates.premium : rates.standard), wholeGuestList };
+}
+
+/** Device tambahan yang wajib menurut pricelist (1 device maks 300 tamu) */
+export const requiredExtraDevices = (guests: number, baseDevices: number) =>
+  Math.max(0, Math.ceil(guests / PRICELIST_2026.maxGuestsPerDevice) - Math.max(1, baseDevices));
+
 export function syncProductionMetrics(
   project: any,
   customPakets?: MasterPaket[],
@@ -453,7 +475,11 @@ export function getDynamicHPPBreakdown(
     const targetAddon = Array.isArray(addonRates) ? addonRates.find((a: any) => a.id === (isPremium ? 'a2' : 'a1')) : null;
     const defaultCost = isPremium ? 28100 : 27600;
     const costPerBlock = targetAddon && typeof targetAddon.hppPrice === 'number' && targetAddon.hppPrice > 0 ? targetAddon.hppPrice : defaultCost;
-    const addonQuotaCost = project.addonQuotaBlocks * costPerBlock;
+    // Standard + RSVP: blok untuk tamu dalam kuota hanya menambah biaya pesan, bahan cetaknya sudah ada di HPP paket
+    const coversAllGuests = !isPremiumPackage(project.packageName) && project.upgradeRsvpManagement && project.addonQuotaBlocks * 50 >= (project.guestCount || 0);
+    const baseBlocks = coversAllGuests ? Math.min(project.addonQuotaBlocks, Math.ceil((project.baseQuota || 0) / 50)) : 0;
+    const standardCost = Array.isArray(addonRates) ? Number(addonRates.find((a: any) => a.id === 'a1')?.hppPrice) || 27600 : 27600;
+    const addonQuotaCost = (project.addonQuotaBlocks - baseBlocks) * costPerBlock + baseBlocks * Math.max(0, costPerBlock - standardCost);
     breakdown.push({ label: `Cost Ekstra Kuota (${project.addonQuotaBlocks * 50} Pax)`, amount: addonQuotaCost });
   }
 
@@ -692,7 +718,9 @@ export function syncProjectToPackageCurrent(
   project: Project,
   customPakets?: MasterPaket[],
   customCrewRates?: any[],
-  customAddons?: any[]
+  customAddons?: any[],
+  /** Harga yang sudah disepakati klien tidak diubah, hanya HPP-nya */
+  keepPrice = false
 ): Project {
   let updated = { ...project };
   const pakets = (customPakets && customPakets.length > 0) ? customPakets : getStoredPaket();
@@ -700,21 +728,18 @@ export function syncProjectToPackageCurrent(
     p.namaPaket && updated.packageName && p.namaPaket.toLowerCase().trim() === updated.packageName.toLowerCase().trim()
   ) : null;
 
-  if (matchedPaket) {
+  if (matchedPaket && !keepPrice) {
     updated.baseQuota = matchedPaket.maxQuota || updated.baseQuota;
     updated.basePrice = matchedPaket.harga || updated.basePrice;
     const guests = updated.guestCount || updated.baseQuota;
-    if (guests > updated.baseQuota) {
-      const extraPax = guests - updated.baseQuota;
-      const blocks = Math.ceil(extraPax / 50);
-      updated.addonQuotaBlocks = blocks;
-      const isPremium = updated.packageName === 'Premium' || updated.packageName === 'VIP Platinum' || updated.packageName === 'Exclusive' || updated.upgradeRsvpManagement;
-      const unitPrice = isPremium ? PRICELIST_2026.quotaBlockPremium : PRICELIST_2026.quotaBlockStandard;
-      updated.addonQuotaPrice = blocks * unitPrice;
-    } else {
-      updated.addonQuotaBlocks = 0;
-      updated.addonQuotaPrice = 0;
-    }
+    const addons = customAddons && customAddons.length > 0 ? customAddons : getStoredAddonRates();
+    const addonPrice = (id: string, fallback: number) => (Array.isArray(addons) && addons.find((x: any) => x.id === id)?.basePrice) || fallback;
+    const quota = quotaAddon(
+      { ...updated, guestCount: guests },
+      { standard: addonPrice('a1', PRICELIST_2026.quotaBlockStandard), premium: addonPrice('a2', PRICELIST_2026.quotaBlockPremium) }
+    );
+    updated.addonQuotaBlocks = quota.blocks;
+    updated.addonQuotaPrice = quota.price;
   }
 
   // Create fresh snapshot using current cost bases and automatically lock it cleanly

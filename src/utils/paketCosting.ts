@@ -49,14 +49,14 @@ export const DEFAULT_RECIPES: Record<string, PaketRecipe> = {
   Premium: {
     spvCount: 1,
     spvRateId: 'cr2',
-    operatorCount: 1,
+    operatorCount: 2,
     operatorRateId: 'cr4',
     baseShiftHours: 3,
     includeBackend: true,
     usesHardware: true,
     stickersPerGuest: 2,
     namecardsPerGuest: 1,
-    waMessagesPerGuest: 4,
+    waMessagesPerGuest: 2,
     transport: 0,
     mealsPerCrew: 2
   }

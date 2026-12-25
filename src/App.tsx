@@ -78,6 +78,7 @@ import { runBackup } from './desktop/backup';
 import { OWNER_EMAIL } from './desktop/owner';
 import { ImportExportModal } from './features/account/ImportExportModal';
 import { LoginPage } from './pages/LoginPage';
+import { PRICELIST_2026 } from './data/pricelist';
 import { calculateProjectMetrics, healProjectData, syncProjectToPackageCurrent } from './utils/calculator';
 import { getCalendarSettings, openCalendarForDeletion, saveCalendarSettings } from './utils/calendarSync';
 import { 
@@ -780,7 +781,10 @@ export default function App() {
   const handleRecalibrateAllProjects = async () => {
     try {
       setCloudSyncStatus('syncing');
-      const updatedProjects = projects.map(p => syncProjectToPackageCurrent(p, paketList, crewRates, addonList));
+      const updatedProjects = projects.map(p =>
+        // Harga yang sudah di-DP, selesai atau batal tetap seperti kesepakatan; hanya HPP yang diperbarui
+        syncProjectToPackageCurrent(p, paketList, crewRates, addonList, Number(p.dpAmount || 0) > 0 || (!['Follow Up', 'Pitching', 'Draft'].includes(p.dealStatus)))
+      );
       setProjects(updatedProjects);
       localStorage.setItem(STORAGE_KEY_PROJECTS, JSON.stringify(updatedProjects));
       await batchSaveProjectsToCloud(updatedProjects);
@@ -1150,7 +1154,7 @@ export default function App() {
       packageName: 'Standard',
       guestCount: 350,
       baseQuota: 200,
-      basePrice: 3500000,
+      basePrice: paketList.find(p => p.namaPaket === 'Standard')?.harga || PRICELIST_2026.packages.Standard.price,
       addonQuotaBlocks: 0,
       addonQuotaPrice: 0,
       extraDeviceQty: 0,

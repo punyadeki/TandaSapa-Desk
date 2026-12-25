@@ -38,12 +38,12 @@ const DEMO_PROJECT = {
   serviceType: 'Paket Digital Guestbook',
   guestCount: 300,
   baseQuota: 200,
-  basePrice: 3_500_000,
+  basePrice: 2_800_000,
   addonQuotaBlocks: 2,
   addonQuotaPrice: 300_000,
-  dpAmount: 1_140_000,
+  dpAmount: 930_000,
   dpDate: isoToday(),
-  totalFinal: 3_800_000
+  totalFinal: 3_100_000
 } as unknown as Project;
 
 export const InvoiceSettingsPage: React.FC<InvoiceSettingsPageProps> = ({ settings, onSave, sampleProject }) => {

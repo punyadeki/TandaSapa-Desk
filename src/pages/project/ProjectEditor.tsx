@@ -13,6 +13,8 @@ import {
   createProjectHppSnapshot,
   getProjectHPPBreakdown,
   syncProductionMetrics,
+  quotaAddon,
+  requiredExtraDevices,
   syncProjectToPackageCurrent,
   unlockProjectHppSnapshot
 } from '../../utils/calculator';
@@ -203,12 +205,11 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
   /** Extra-guest blocks follow guest count, package quota and the RSVP rate */
   const withQuota = (patch: Partial<Project>): Partial<Project> => {
     const merged = { ...form, ...patch };
-    const extra = Math.max(0, (merged.guestCount || 0) - (merged.baseQuota || 0));
-    const blocks = Math.ceil(extra / PRICELIST_2026.quotaBlockPax);
-    const premiumRate =
-      merged.packageName === 'Premium' || merged.packageName === 'VIP Platinum' || merged.packageName === 'Exclusive' || Boolean(merged.upgradeRsvpManagement);
-    return { ...patch, addonQuotaBlocks: blocks, addonQuotaPrice: blocks * (premiumRate ? rates.quotaPremium : rates.quotaStandard) };
+    const quota = quotaAddon(merged, { standard: rates.quotaStandard, premium: rates.quotaPremium });
+    return { ...patch, addonQuotaBlocks: quota.blocks, addonQuotaPrice: quota.price };
   };
+
+  const missingDevices = Math.max(0, requiredExtraDevices(form.guestCount || 0, baseOperators) - (form.extraDeviceQty || 0));
 
   const resizeScans = (devices: number, scans = form.picScans || []) => {
     const target = baseOperators + devices;
@@ -592,7 +593,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
                       checked={rsvpOn}
                       onChange={on => update(withQuota({ upgradeRsvpManagement: on, upgradeRsvpPrice: on ? rates.rsvpUpgrade : 0 }))}
                       label={`Upgrade RSVP management · ${formatCurrencyIDR(rates.rsvpUpgrade)}`}
-                      description="Kuota tambahan otomatis memakai tarif Premium"
+                      description="Kuota RSVP dihitung untuk seluruh tamu dengan tarif Premium"
                     />
                   )}
 
@@ -600,8 +601,8 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
                     <Field
                       label="Extra device set"
                       hint={
-                        (form.guestCount || 0) > 600 && (form.extraDeviceQty || 0) === 0
-                          ? 'Wajib untuk acara di atas 600 tamu'
+                        missingDevices > 0
+                          ? `Wajib tambah ${missingDevices} set lagi: 1 device maks ${PRICELIST_2026.maxGuestsPerDevice} tamu`
                           : `${formatCurrencyIDR(rates.extraDevice)} / set (PC + printer + operator)`
                       }
                     >
@@ -823,8 +824,10 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
                   size="sm"
                   icon={RefreshCw}
                   onClick={async () => {
-                    const ok = await confirm({ title: 'Sinkronkan ke paket terkini?', message: 'Kuota, harga add-on kuota dan HPP disesuaikan dengan Master Paket saat ini, lalu dikunci.' });
-                    if (ok) setForm(f => syncProjectToPackageCurrent(f as Project, paketList, crewRates, addonList));
+                    const ok = await confirm({ title: 'Sinkronkan ke paket terkini?', message: priceLocked
+                        ? 'HPP disesuaikan dengan Master Paket saat ini, lalu dikunci. Harga ke klien tidak berubah karena DP sudah masuk.'
+                        : 'Harga paket, kuota dan HPP disesuaikan dengan Master Paket saat ini, lalu dikunci.' });
+                    if (ok) setForm(f => syncProjectToPackageCurrent(f as Project, paketList, crewRates, addonList, priceLocked));
                   }}
                 >
                   Sinkronkan ke master
