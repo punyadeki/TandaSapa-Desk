@@ -30,35 +30,10 @@ export const INITIAL_INVOICE_SETTINGS: InvoiceSettings = {
   secondaryBankName: '',
   secondaryBankAccount: '',
   secondaryBankAccountName: '',
-  signatureTitle: 'Hormat Kami,',
-  signatureName: 'TANDA SAPA',
-  signatureRole: 'Finance & Operations',
+  signatureName: 'TandaSapa',
+  signatureRole: 'Finance & Operation',
   invoiceNotes: 'Terima kasih telah mempercayakan buku tamu digital acara Anda kepada Tanda Sapa.',
-  termsAndConditions: '',
-  
-  // E-Signature
-  eSignEnabled: true,
-  eSignType: 'preset',
-  eSignTypedText: 'Tanda Sapa',
-  eSignFontFamily: "'Dancing Script', cursive",
-  eSignColor: '#1C1B19',
-  eSignUrl: '',
-  eSignOffsetX: 0,
-  eSignOffsetY: 0,
-  eSignScale: 100,
-
-  // E-Stamp
-  eStampEnabled: true,
-  eStampType: 'preset',
-  eStampTextTop: 'TANDA SAPA',
-  eStampTextCenter: 'OFFICIAL',
-  eStampTextBottom: 'SURABAYA',
-  eStampColor: '#1C1B19',
-  eStampOpacity: 85,
-  eStampOffsetX: -24,
-  eStampOffsetY: -8,
-  eStampRotation: -12,
-  eStampSize: 86
+  termsAndConditions: ''
 };
 
 /** Founder; nama lain diambil dari daftar kru dan project */

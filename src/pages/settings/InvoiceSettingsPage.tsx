@@ -1,12 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { ImagePlus, RotateCcw } from 'lucide-react';
+import { ImagePlus } from 'lucide-react';
 import { InvoiceSettings, Project } from '../../types';
-import { Card, CardHeader, Segmented } from '../../components/ui/Card';
+import { Card, CardHeader } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
-import { Field, Input, Select, Switch, Textarea } from '../../components/ui/Field';
+import { Field, Input, Textarea } from '../../components/ui/Field';
 import { useFeedback } from '../../components/ui/Feedback';
-import { SignatureBlock } from '../../features/invoice/Seal';
-import { SignaturePad } from '../../features/invoice/SignaturePad';
 import { buildInvoice } from '../../features/invoice/invoiceModel';
 import { InvoiceDocument } from '../../features/invoice/InvoiceDocument';
 import { INITIAL_INVOICE_SETTINGS } from '../../data/initialData';
@@ -19,12 +17,6 @@ interface InvoiceSettingsPageProps {
   /** Used to render a realistic preview */
   sampleProject?: Project;
 }
-
-const SIGN_FONTS = [
-  { value: "'Dancing Script', cursive", label: 'Dancing Script' },
-  { value: "'Great Vibes', cursive", label: 'Great Vibes' },
-  { value: "'Sacramento', cursive", label: 'Sacramento' }
-];
 
 const DEMO_PROJECT = {
   id: 'demo',
@@ -49,7 +41,6 @@ const DEMO_PROJECT = {
 export const InvoiceSettingsPage: React.FC<InvoiceSettingsPageProps> = ({ settings, onSave, sampleProject }) => {
   const { toast, confirm } = useFeedback();
   const [draft, setDraft] = useState<InvoiceSettings>(settings);
-  const [drawing, setDrawing] = useState(false);
 
   // Adopt settings arriving from another device, unless the user has unsaved edits
   const lastSettings = useRef(settings);
@@ -60,18 +51,18 @@ export const InvoiceSettingsPage: React.FC<InvoiceSettingsPageProps> = ({ settin
   const dirty = JSON.stringify(draft) !== JSON.stringify(settings);
   const set = <K extends keyof InvoiceSettings>(key: K, value: InvoiceSettings[K]) => setDraft(d => ({ ...d, [key]: value }));
 
-  const upload = async (key: 'logoUrl' | 'eSignUrl' | 'eStampUrl', file?: File | null, maxSide = 600) => {
+  const upload = async (key: 'logoUrl', file?: File | null, maxSide = 600) => {
     if (!file) return;
     try {
       const url = await readImageFile(file, maxSide);
-      setDraft(d => ({ ...d, [key]: url, ...(key === 'eSignUrl' ? { eSignType: 'upload' as const } : {}), ...(key === 'eStampUrl' ? { eStampType: 'upload' as const } : {}) }));
+      setDraft(d => ({ ...d, [key]: url }));
     } catch (e: any) {
       toast(e?.message || 'Gagal membaca gambar', 'error');
     }
   };
 
   const preview = sampleProject || DEMO_PROJECT;
-  const invoice = useMemo(() => buildInvoice(preview, { kind: 'lengkap', stampMode: 'auto', paketList: [], addonList: [] }), [preview]);
+  const invoice = useMemo(() => buildInvoice(preview, { kind: 'lengkap', paketList: [], addonList: [] }), [preview]);
 
   const save = () => {
     onSave(draft);
@@ -79,7 +70,7 @@ export const InvoiceSettingsPage: React.FC<InvoiceSettingsPageProps> = ({ settin
   };
 
   const reset = async () => {
-    const ok = await confirm({ title: 'Kembalikan ke default?', message: 'Identitas, ketentuan, tanda tangan dan stempel kembali ke template awal Tandasapa. Rekening bank ikut dikosongkan.', danger: true, confirmLabel: 'Kembalikan' });
+    const ok = await confirm({ title: 'Kembalikan ke default?', message: 'Identitas, ketentuan dan pengirim kembali ke template awal Tandasapa. Rekening bank ikut dikosongkan.', danger: true, confirmLabel: 'Kembalikan' });
     if (ok) setDraft(INITIAL_INVOICE_SETTINGS);
   };
 
@@ -89,8 +80,7 @@ export const InvoiceSettingsPage: React.FC<InvoiceSettingsPageProps> = ({ settin
         <Card>
           <CardHeader title="Identitas" accent="usaha" description="Muncul di kop invoice." />
           <div className="grid gap-4 p-5 md:grid-cols-2 md:p-6">
-            <Field label="Nama usaha">{id => <Input id={id} value={draft.companyName} onChange={e => set('companyName', e.target.value)} />}</Field>
-            <Field label="Tagline">{id => <Input id={id} value={draft.tagline || ''} onChange={e => set('tagline', e.target.value)} />}</Field>
+            <Field label="Nama usaha" className="md:col-span-2">{id => <Input id={id} value={draft.companyName} onChange={e => set('companyName', e.target.value)} />}</Field>
             <Field label="Alamat" className="md:col-span-2">
               {id => <Textarea id={id} rows={2} value={draft.companyAddress} onChange={e => set('companyAddress', e.target.value)} />}
             </Field>
@@ -128,107 +118,10 @@ export const InvoiceSettingsPage: React.FC<InvoiceSettingsPageProps> = ({ settin
         </Card>
 
         <Card>
-          <CardHeader title="Tanda tangan" accent="& stempel" />
-          <div className="space-y-6 p-5 md:p-6">
-            <div className="grid gap-4 md:grid-cols-3">
-              <Field label="Salam penutup">{id => <Input id={id} value={draft.signatureTitle || ''} onChange={e => set('signatureTitle', e.target.value)} />}</Field>
-              <Field label="Nama penanda tangan">{id => <Input id={id} value={draft.signatureName || ''} onChange={e => set('signatureName', e.target.value)} />}</Field>
-              <Field label="Jabatan">{id => <Input id={id} value={draft.signatureRole || ''} onChange={e => set('signatureRole', e.target.value)} />}</Field>
-            </div>
-
-            <div className="space-y-4 border-t border-zinc-100 pt-5">
-              <Switch checked={draft.eSignEnabled !== false} onChange={on => set('eSignEnabled', on)} label="Tanda tangan digital" />
-              {draft.eSignEnabled !== false && (
-                <>
-                  <Segmented<'preset' | 'draw' | 'upload'>
-                    layoutId="sign-type"
-                    size="sm"
-                    value={(draft.eSignType || 'preset') as 'preset' | 'draw' | 'upload'}
-                    onChange={v => {
-                      set('eSignType', v);
-                      setDrawing(v === 'draw' && !draft.eSignUrl);
-                    }}
-                    options={[
-                      { value: 'preset', label: 'Ketik' },
-                      { value: 'draw', label: 'Gambar' },
-                      { value: 'upload', label: 'Upload' }
-                    ]}
-                  />
-                  {(draft.eSignType || 'preset') === 'preset' && (
-                    <div className="grid gap-4 md:grid-cols-3">
-                      <Field label="Teks">{id => <Input id={id} value={draft.eSignTypedText || ''} onChange={e => set('eSignTypedText', e.target.value)} />}</Field>
-                      <Field label="Gaya huruf">
-                        {id => (
-                          <Select id={id} value={draft.eSignFontFamily || SIGN_FONTS[0].value} onChange={e => set('eSignFontFamily', e.target.value)}>
-                            {SIGN_FONTS.map(f => (
-                              <option key={f.value} value={f.value}>
-                                {f.label}
-                              </option>
-                            ))}
-                          </Select>
-                        )}
-                      </Field>
-                      <Field label="Warna tinta">{id => <Input id={id} type="color" value={draft.eSignColor || '#1C1B19'} onChange={e => set('eSignColor', e.target.value)} className="h-10 p-1" />}</Field>
-                    </div>
-                  )}
-                  {draft.eSignType === 'draw' &&
-                    (drawing || !draft.eSignUrl ? (
-                      <SignaturePad
-                        color={draft.eSignColor || '#1C1B19'}
-                        onSave={url => {
-                          setDraft(d => ({ ...d, eSignUrl: url, eSignType: 'draw' }));
-                          setDrawing(false);
-                        }}
-                      />
-                    ) : (
-                      <Button size="sm" icon={RotateCcw} onClick={() => setDrawing(true)}>
-                        Gambar ulang
-                      </Button>
-                    ))}
-                  {draft.eSignType === 'upload' && <FileButton label="Upload gambar tanda tangan (PNG transparan)" onFile={f => upload('eSignUrl', f, 500)} />}
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <Range label="Ukuran" value={draft.eSignScale ?? 100} min={50} max={160} suffix="%" onChange={v => set('eSignScale', v)} />
-                    <Range label="Geser kiri–kanan" value={draft.eSignOffsetX ?? 0} min={-80} max={80} onChange={v => set('eSignOffsetX', v)} />
-                    <Range label="Geser atas–bawah" value={draft.eSignOffsetY ?? 0} min={-40} max={40} onChange={v => set('eSignOffsetY', v)} />
-                  </div>
-                </>
-              )}
-            </div>
-
-            <div className="space-y-4 border-t border-zinc-100 pt-5">
-              <Switch checked={draft.eStampEnabled !== false} onChange={on => set('eStampEnabled', on)} label="Stempel digital" />
-              {draft.eStampEnabled !== false && (
-                <>
-                  <Segmented<'preset' | 'upload'>
-                    layoutId="stamp-type"
-                    size="sm"
-                    value={draft.eStampType === 'upload' ? 'upload' : 'preset'}
-                    onChange={v => set('eStampType', v)}
-                    options={[
-                      { value: 'preset', label: 'Stempel bulat' },
-                      { value: 'upload', label: 'Upload' }
-                    ]}
-                  />
-                  {draft.eStampType === 'upload' ? (
-                    <FileButton label="Upload gambar stempel" onFile={f => upload('eStampUrl', f, 400)} />
-                  ) : (
-                    <div className="grid gap-4 md:grid-cols-4">
-                      <Field label="Teks atas">{id => <Input id={id} value={draft.eStampTextTop || ''} onChange={e => set('eStampTextTop', e.target.value)} />}</Field>
-                      <Field label="Teks tengah">{id => <Input id={id} value={draft.eStampTextCenter || ''} onChange={e => set('eStampTextCenter', e.target.value)} />}</Field>
-                      <Field label="Teks bawah">{id => <Input id={id} value={draft.eStampTextBottom || ''} onChange={e => set('eStampTextBottom', e.target.value)} />}</Field>
-                      <Field label="Warna">{id => <Input id={id} type="color" value={draft.eStampColor || '#1C1B19'} onChange={e => set('eStampColor', e.target.value)} className="h-10 p-1" />}</Field>
-                    </div>
-                  )}
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <Range label="Ukuran" value={draft.eStampSize ?? 86} min={60} max={130} suffix="px" onChange={v => set('eStampSize', v)} />
-                    <Range label="Rotasi" value={draft.eStampRotation ?? -12} min={-45} max={45} suffix="°" onChange={v => set('eStampRotation', v)} />
-                    <Range label="Transparansi" value={draft.eStampOpacity ?? 85} min={30} max={100} suffix="%" onChange={v => set('eStampOpacity', v)} />
-                    <Range label="Geser kiri–kanan" value={draft.eStampOffsetX ?? -24} min={-100} max={100} onChange={v => set('eStampOffsetX', v)} />
-                    <Range label="Geser atas–bawah" value={draft.eStampOffsetY ?? -8} min={-50} max={50} onChange={v => set('eStampOffsetY', v)} />
-                  </div>
-                </>
-              )}
-            </div>
+          <CardHeader title="Pengirim" accent="invoice" description="Tampil di kiri bawah, tanpa tanda tangan dan stempel." />
+          <div className="grid gap-4 p-5 md:grid-cols-2 md:p-6">
+            <Field label="Nama">{id => <Input id={id} value={draft.signatureName || ''} onChange={e => set('signatureName', e.target.value)} />}</Field>
+            <Field label="Bagian">{id => <Input id={id} value={draft.signatureRole || ''} onChange={e => set('signatureRole', e.target.value)} />}</Field>
           </div>
         </Card>
 
@@ -260,21 +153,8 @@ export const InvoiceSettingsPage: React.FC<InvoiceSettingsPageProps> = ({ settin
 
       {/* Live preview */}
       <div className="space-y-4 xl:sticky xl:top-4 xl:self-start">
-        <Card className="p-5">
-          <p className="eyebrow mb-4">Pratinjau tanda tangan</p>
-          <div className="mx-auto w-56 text-center">
-            <p className="text-[11px] text-zinc-500">{draft.signatureTitle || 'Hormat kami,'}</p>
-            <SignatureBlock settings={draft} />
-            <div className="border-t border-zinc-900 pt-2">
-              <p className="text-xs font-semibold text-zinc-900">{draft.signatureName}</p>
-              <p className="text-[10px] text-zinc-500">{draft.signatureRole}</p>
-            </div>
-          </div>
-        </Card>
-        <div className="hidden max-h-[640px] overflow-hidden rounded-3xl bg-zinc-200/50 p-4 xl:block">
-          <div style={{ zoom: 0.52 }}>
-            <InvoiceDocument project={preview} invoice={invoice} settings={draft} />
-          </div>
+        <div className="hidden rounded-3xl bg-zinc-200/50 p-4 xl:block">
+          <InvoiceDocument project={preview} invoice={invoice} settings={draft} />
         </div>
       </div>
     </div>
@@ -286,18 +166,5 @@ const FileButton: React.FC<{ label: string; onFile: (file: File | null) => void 
     <ImagePlus className="h-3.5 w-3.5" />
     {label}
     <input type="file" accept="image/*" className="sr-only" onChange={e => onFile(e.target.files?.[0] || null)} />
-  </label>
-);
-
-const Range: React.FC<{ label: string; value: number; min: number; max: number; suffix?: string; onChange: (v: number) => void }> = ({ label, value, min, max, suffix = 'px', onChange }) => (
-  <label className="block">
-    <span className="mb-1.5 flex justify-between text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-500">
-      {label}
-      <span className="font-mono normal-case tracking-normal text-zinc-400">
-        {value}
-        {suffix}
-      </span>
-    </span>
-    <input type="range" min={min} max={max} value={value} onChange={e => onChange(Number(e.target.value))} className="w-full accent-zinc-900" />
   </label>
 );

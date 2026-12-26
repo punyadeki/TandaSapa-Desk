@@ -3,7 +3,6 @@ import { formatCurrencyIDR } from '../../utils/formatters';
 import { formatDateLong, formatDateShort, isoToday } from '../../utils/status';
 
 export type InvoiceKind = 'lengkap' | 'dp' | 'pelunasan' | 'hari-h';
-export type StampMode = 'auto' | 'lunas' | 'dp' | 'tagihan' | 'none';
 
 export const INVOICE_KINDS: { value: InvoiceKind; label: string; title: string }[] = [
   { value: 'lengkap', label: 'Lengkap', title: 'Invoice' },
@@ -39,7 +38,7 @@ export interface InvoiceModel {
   /** What this specific document asks the client to pay */
   amountDue: number;
   amountDueLabel: string;
-  stamp: 'lunas' | 'dp' | 'tagihan' | null;
+  status: 'lunas' | 'dp' | 'tagihan';
 }
 
 /** Suggested down payment when none is recorded yet (terms: DP minimal 30%) */
@@ -59,9 +58,9 @@ const clientFacing = (text?: string) => {
 
 export function buildInvoice(
   project: Project,
-  options: { kind: InvoiceKind; issueDate?: string; dueDate?: string; stampMode: StampMode; paketList: MasterPaket[]; addonList: MasterAddon[] }
+  options: { kind: InvoiceKind; issueDate?: string; dueDate?: string; paketList: MasterPaket[]; addonList: MasterAddon[] }
 ): InvoiceModel {
-  const { kind, stampMode, paketList, addonList } = options;
+  const { kind, paketList, addonList } = options;
   const addon = (id: string) => addonList.find(a => a.id === id);
   const paket = paketList.find(p => p.namaPaket === project.packageName);
 
@@ -149,11 +148,7 @@ export function buildInvoice(
     amountDueLabel = 'Jumlah pelunasan';
   }
 
-  let stamp: InvoiceModel['stamp'] = null;
-  if (stampMode === 'lunas') stamp = 'lunas';
-  else if (stampMode === 'dp') stamp = 'dp';
-  else if (stampMode === 'tagihan') stamp = 'tagihan';
-  else if (stampMode === 'auto') stamp = paid > 0 && balance === 0 ? 'lunas' : (project.dpAmount || 0) > 0 ? 'dp' : 'tagihan';
+  const status: InvoiceModel['status'] = paid > 0 && balance === 0 ? 'lunas' : (project.dpAmount || 0) > 0 ? 'dp' : 'tagihan';
 
   const issueDate = options.issueDate || isoToday();
   return {
@@ -174,7 +169,7 @@ export function buildInvoice(
     balance,
     amountDue,
     amountDueLabel,
-    stamp
+    status
   };
 }
 

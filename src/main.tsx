@@ -23,10 +23,6 @@ import '@fontsource/cormorant-garamond/latin-500-italic.css';
 import '@fontsource/jetbrains-mono/latin-400.css';
 import '@fontsource/jetbrains-mono/latin-500.css';
 import '@fontsource/jetbrains-mono/latin-600.css';
-import '@fontsource/dancing-script/latin-600.css';
-import '@fontsource/dancing-script/latin-700.css';
-import '@fontsource/great-vibes/latin-400.css';
-import '@fontsource/sacramento/latin-400.css';
 import './index.css';
 
 startUpdateChecks();

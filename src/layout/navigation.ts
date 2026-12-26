@@ -67,7 +67,7 @@ export const NAV_SECTIONS: NavSection[] = [
   {
     to: '/invoice',
     label: 'Invoice',
-    description: 'Buat, pratinjau, dan cetak invoice resmi untuk klien.',
+    description: 'Buat, pratinjau, dan simpan PDF invoice resmi untuk klien.',
     accent: 'klien.',
     icon: ReceiptText,
     permission: 'view_invoice'

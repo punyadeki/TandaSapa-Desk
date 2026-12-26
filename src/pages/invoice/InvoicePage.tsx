@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Copy, Printer, Wallet, Settings2, ReceiptText } from 'lucide-react';
+import { Copy, FileDown, Wallet, Settings2, ReceiptText } from 'lucide-react';
 import { InvoiceSettings, MasterAddon, MasterPaket, Project } from '../../types';
 import { Card, EmptyState, Segmented } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { useFeedback } from '../../components/ui/Feedback';
-import { buildInvoice, INVOICE_KINDS, InvoiceKind, invoiceWhatsAppText, StampMode } from '../../features/invoice/invoiceModel';
-import { InvoiceDocument } from '../../features/invoice/InvoiceDocument';
+import { buildInvoice, INVOICE_KINDS, InvoiceKind, invoiceWhatsAppText } from '../../features/invoice/invoiceModel';
+import { InvoiceDocument, saveInvoice } from '../../features/invoice/InvoiceDocument';
 import { formatCurrencyIDR } from '../../utils/formatters';
 import { formatDateShort, isCancelled, isoToday, parseDate, paymentLabel, toIsoDate } from '../../utils/status';
 
@@ -18,14 +18,6 @@ interface InvoicePageProps {
   paketList: MasterPaket[];
   addonList: MasterAddon[];
 }
-
-const STAMP_OPTIONS: { value: StampMode; label: string }[] = [
-  { value: 'auto', label: 'Otomatis' },
-  { value: 'lunas', label: 'Lunas' },
-  { value: 'dp', label: 'DP' },
-  { value: 'tagihan', label: 'Tagihan' },
-  { value: 'none', label: 'Tanpa' }
-];
 
 export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, settings, paketList, addonList }) => {
   const navigate = useNavigate();
@@ -39,7 +31,7 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, s
   const project = projects.find(p => p.id === projectId) || options[0];
 
   const [kind, setKind] = useState<InvoiceKind>('lengkap');
-  const [stampMode, setStampMode] = useState<StampMode>('auto');
+  const [saving, setSaving] = useState(false);
   const [issueDate, setIssueDate] = useState(isoToday());
   const [dueDate, setDueDate] = useState('');
   const [note, setNote] = useState('');
@@ -73,7 +65,20 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, s
     );
   }
 
-  const invoice = buildInvoice(project, { kind, issueDate, dueDate, stampMode, paketList, addonList });
+  const invoice = buildInvoice(project, { kind, issueDate, dueDate, paketList, addonList });
+
+  const savePdf = async () => {
+    setSaving(true);
+    try {
+      const file = await saveInvoice({ project, invoice, settings, note });
+      toast(`Tersimpan di Downloads: ${file}`);
+    } catch (e) {
+      console.error('Gagal membuat PDF:', e);
+      toast(`Gagal membuat PDF: ${e instanceof Error ? e.message : e}`, 'error');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const copyWhatsApp = async () => {
     try {
@@ -87,7 +92,7 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, s
   return (
     <div className="grid gap-6 xl:grid-cols-[340px_minmax(0,1fr)]">
       {/* Controls */}
-      <div className="space-y-4 print:hidden xl:sticky xl:top-4 xl:self-start">
+      <div className="space-y-4 xl:sticky xl:top-4 xl:self-start">
         <Card className="space-y-4 p-5">
           <Field label="Klien">
             {id => (
@@ -116,15 +121,14 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, s
             <Field label="Tanggal">{id => <Input id={id} type="date" value={issueDate} onChange={e => setIssueDate(e.target.value)} />}</Field>
             <Field label="Jatuh tempo">{id => <Input id={id} type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} />}</Field>
           </div>
-          <Field label="Cap status">{() => <Segmented<StampMode> layoutId="inv-stamp" size="sm" value={stampMode} onChange={setStampMode} options={STAMP_OPTIONS} />}</Field>
           <Field label="Catatan untuk klien" hint="Kosongkan untuk memakai catatan default">
             {id => <Textarea id={id} rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder={settings.invoiceNotes} />}
           </Field>
         </Card>
 
         <div className="grid gap-2">
-          <Button variant="primary" icon={Printer} onClick={() => window.print()}>
-            Cetak / simpan PDF
+          <Button variant="primary" icon={FileDown} disabled={saving} onClick={savePdf}>
+            {saving ? 'Membuat PDF…' : 'Simpan PDF'}
           </Button>
           <Button icon={Copy} onClick={copyWhatsApp}>
             Salin teks WhatsApp
@@ -141,7 +145,16 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, s
       </div>
 
       {/* Preview */}
-      <div className="overflow-x-auto rounded-3xl bg-zinc-200/50 p-3 sm:p-8 print:overflow-visible print:rounded-none print:bg-transparent print:p-0">
+      <div className="overflow-x-auto rounded-3xl bg-zinc-200/50 p-3 sm:p-8">
+        {!settings.bankAccount && (
+          <p className="mx-auto mb-4 max-w-[820px] rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-800">
+            Rekening bank belum diisi, jadi tidak tampil di invoice. Lengkapi di{' '}
+            <Link to="/pengaturan/invoice" className="font-semibold underline">
+              Template
+            </Link>
+            .
+          </p>
+        )}
         <InvoiceDocument project={project} invoice={invoice} settings={settings} note={note} />
       </div>
     </div>

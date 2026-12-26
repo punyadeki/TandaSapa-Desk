@@ -54,6 +54,35 @@ async fn simpan_file(app: AppHandle, nama: String, isi: Vec<u8>) -> Result<bool,
     .map_err(|e| e.to_string())?
 }
 
+/// Nama file yang belum dipakai: "a.pdf", "a (2).pdf", ... supaya invoice lama tidak tertimpa
+fn nama_kosong(dir: &std::path::Path, nama: &str) -> PathBuf {
+    // Hanya nama file, tanpa folder
+    let nama = nama.replace(['/', '\\'], "-");
+    let (batang, ekor) = nama.rsplit_once('.').map(|(b, e)| (b.to_string(), format!(".{e}"))).unwrap_or((nama.clone(), String::new()));
+    let mut file = dir.join(&nama);
+    let mut n = 2;
+    while file.exists() {
+        file = dir.join(format!("{batang} ({n}){ekor}"));
+        n += 1;
+    }
+    file
+}
+
+/// Simpan PDF langsung ke Downloads lalu buka. Mengembalikan nama filenya
+#[tauri::command]
+async fn simpan_pdf(app: AppHandle, nama: String, isi: Vec<u8>) -> Result<String, String> {
+    if !isi.starts_with(b"%PDF-") || !nama.to_lowercase().ends_with(".pdf") {
+        return Err("isi file bukan PDF".into());
+    }
+    let dir = app.path().download_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let file = nama_kosong(&dir, &nama);
+    std::fs::write(&file, isi).map_err(|e| format!("folder Downloads tidak bisa ditulis: {e}"))?;
+    // File sudah tersimpan; gagal membuka bukan kegagalan menyimpan
+    let _ = app.opener().open_path(file.to_string_lossy(), None::<&str>);
+    Ok(file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or(nama))
+}
+
 /// Bukti transfer disimpan sebagai data URL; buka dengan aplikasi gambar/PDF bawaan
 #[tauri::command]
 async fn buka_lampiran(app: AppHandle, url: String) -> Result<(), String> {
@@ -102,7 +131,24 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![login_google, batal_login, simpan_file, buka_lampiran, cadangkan, info_cadangan, buka_cadangan])
+        .invoke_handler(tauri::generate_handler![login_google, batal_login, simpan_file, simpan_pdf, buka_lampiran, cadangkan, info_cadangan, buka_cadangan])
         .run(tauri::generate_context!())
         .expect("TandaSapa Desk gagal dijalankan");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::nama_kosong;
+
+    #[test]
+    fn nama_pdf_tidak_menimpa_dan_tetap_di_folder() {
+        let dir = std::env::temp_dir().join(format!("tsd-pdf-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let a = nama_kosong(&dir, "INV-1 - Putri & Aldi.pdf");
+        assert_eq!(a, dir.join("INV-1 - Putri & Aldi.pdf"));
+        std::fs::write(&a, b"x").unwrap();
+        assert_eq!(nama_kosong(&dir, "INV-1 - Putri & Aldi.pdf"), dir.join("INV-1 - Putri & Aldi (2).pdf"));
+        assert_eq!(nama_kosong(&dir, "../luar.pdf").parent().unwrap(), dir);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

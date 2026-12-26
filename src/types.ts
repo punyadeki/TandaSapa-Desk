@@ -687,36 +687,10 @@ export interface InvoiceSettings {
   secondaryBankName?: string;
   secondaryBankAccount?: string;
   secondaryBankAccountName?: string;
-  signatureTitle?: string;
   signatureName?: string;
   signatureRole?: string;
   invoiceNotes?: string;
   termsAndConditions: string;
-
-  // E-Signature (Tanda Tangan Digital)
-  eSignEnabled?: boolean;
-  eSignType?: 'draw' | 'upload' | 'preset';
-  eSignUrl?: string;
-  eSignTypedText?: string;
-  eSignFontFamily?: string;
-  eSignColor?: string;
-  eSignOffsetX?: number;
-  eSignOffsetY?: number;
-  eSignScale?: number;
-
-  // E-Stamp (Cap Stempel Digital Resmi)
-  eStampEnabled?: boolean;
-  eStampType?: 'preset' | 'upload';
-  eStampUrl?: string;
-  eStampTextTop?: string;
-  eStampTextCenter?: string;
-  eStampTextBottom?: string;
-  eStampColor?: string;
-  eStampOpacity?: number;
-  eStampOffsetX?: number;
-  eStampOffsetY?: number;
-  eStampRotation?: number;
-  eStampSize?: number;
 }
 
 export interface CalendarSettings {
