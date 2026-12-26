@@ -50,10 +50,11 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, s
     if (!project) return;
     // DP is due right away; settlement is due a few days before the event (terms: H-3)
     if (kind === 'dp') setDueDate(issueDate);
-    else if (kind === 'pelunasan' && project.eventDate) {
+    else if (kind !== 'hari-h' && project.eventDate) {
       const d = parseDate(project.eventDate)!;
       d.setDate(d.getDate() - 3);
-      setDueDate(toIsoDate(d));
+      const due = toIsoDate(d);
+      setDueDate(due < issueDate ? issueDate : due);
     } else setDueDate(project.eventDate || issueDate);
   }, [kind, project?.id, issueDate]);
 

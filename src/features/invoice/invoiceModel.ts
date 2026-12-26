@@ -41,8 +41,8 @@ export interface InvoiceModel {
   status: 'lunas' | 'dp' | 'tagihan';
 }
 
-/** Suggested down payment when none is recorded yet (terms: DP minimal 30%) */
-export const DP_RATIO = 0.3;
+/** Suggested down payment when none is recorded yet (terms: DP 20%) */
+export const DP_RATIO = 0.2;
 
 export function invoiceNumber(project: Project, issueDate: string, prefix = 'INV/TANDASAPA'): string {
   const [y, m] = (issueDate || isoToday()).split('-');
