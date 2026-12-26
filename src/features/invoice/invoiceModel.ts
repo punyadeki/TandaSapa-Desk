@@ -1,6 +1,6 @@
 import { InvoiceSettings, MasterAddon, MasterPaket, Project } from '../../types';
 import { formatCurrencyIDR } from '../../utils/formatters';
-import { formatDateLong, formatDateShort, isoToday } from '../../utils/status';
+import { formatDateLong, formatDateShort, isoToday, parseDate, toIsoDate } from '../../utils/status';
 
 export type InvoiceKind = 'lengkap' | 'dp' | 'pelunasan' | 'hari-h';
 
@@ -55,6 +55,18 @@ const clientFacing = (text?: string) => {
   const first = text.split(/\.\s/)[0];
   return /HPP|margin|isi manual|Upah|biaya aktual/i.test(first) ? undefined : first.replace(/\.$/, '');
 };
+
+/** Pelunasan paling lambat H-3 sebelum acara, sesuai ketentuan */
+export const SETTLEMENT_DAYS = 3;
+
+/** Jatuh tempo otomatis: DP saat invoice terbit, tagihan hari-H di tanggal acara, sisanya H-3 */
+export function defaultDueDate(kind: InvoiceKind, eventDate: string | undefined, issueDate: string): string {
+  const event = kind === 'dp' ? null : parseDate(eventDate);
+  if (!event) return issueDate;
+  if (kind !== 'hari-h') event.setDate(event.getDate() - SETTLEMENT_DAYS);
+  const due = toIsoDate(event);
+  return due < issueDate ? issueDate : due;
+}
 
 export function buildInvoice(
   project: Project,

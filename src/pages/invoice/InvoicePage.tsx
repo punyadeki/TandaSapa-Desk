@@ -1,15 +1,15 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { Copy, FileDown, Wallet, Settings2, ReceiptText } from 'lucide-react';
-import { InvoiceSettings, MasterAddon, MasterPaket, Project } from '../../types';
+import { InvoiceDraft, InvoiceSettings, MasterAddon, MasterPaket, Project } from '../../types';
 import { Card, EmptyState, Segmented } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Field, Input, Select, Textarea } from '../../components/ui/Field';
 import { useFeedback } from '../../components/ui/Feedback';
-import { buildInvoice, INVOICE_KINDS, InvoiceKind, invoiceWhatsAppText } from '../../features/invoice/invoiceModel';
+import { buildInvoice, defaultDueDate, INVOICE_KINDS, InvoiceKind, invoiceWhatsAppText } from '../../features/invoice/invoiceModel';
 import { InvoiceDocument, saveInvoice } from '../../features/invoice/InvoiceDocument';
 import { formatCurrencyIDR } from '../../utils/formatters';
-import { formatDateShort, isCancelled, isoToday, parseDate, paymentLabel, toIsoDate } from '../../utils/status';
+import { formatDateShort, isCancelled, isoToday, paymentLabel } from '../../utils/status';
 
 interface InvoicePageProps {
   projects: Project[];
@@ -17,9 +17,10 @@ interface InvoicePageProps {
   settings: InvoiceSettings;
   paketList: MasterPaket[];
   addonList: MasterAddon[];
+  onUpdateProject: (id: string, updates: Partial<Project>) => void;
 }
 
-export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, settings, paketList, addonList }) => {
+export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, settings, paketList, addonList, onUpdateProject }) => {
   const navigate = useNavigate();
   const [, setSearchParams] = useSearchParams();
   const { toast } = useFeedback();
@@ -32,31 +33,58 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, s
 
   const [kind, setKind] = useState<InvoiceKind>('lengkap');
   const [saving, setSaving] = useState(false);
-  const [issueDate, setIssueDate] = useState(isoToday());
-  const [dueDate, setDueDate] = useState('');
-  const [note, setNote] = useState('');
+  /** Yang sedang diketik, sebelum tersimpan ke project */
+  const [draft, setDraft] = useState<InvoiceDraft>({});
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  // Tahun yang baru separuh diketik (mis. 0002) belum boleh disimpan
+  const typing = [draft.issueDate, draft.dueDate].some(d => d && d < '2000');
 
-  // Sensible defaults per client & document type
+  // Sensible default document type per client
   useEffect(() => {
     if (!project) return;
     const sisa = project.sisaTagihanTotal || 0;
     const post = project.biayaTambahanPascaAcara || 0;
     setKind((project.dpAmount || 0) === 0 ? 'dp' : post > 0 && sisa > 0 ? 'hari-h' : 'lengkap');
-    setDueDate('');
-    setNote('');
   }, [project?.id]);
 
+  // Isian tersimpan sendiri per klien & jenis tagihan, sesaat setelah berhenti mengetik
+  const pending = useRef<{ project: Project; kind: InvoiceKind; draft: InvoiceDraft } | null>(null);
+  const flush = useRef(() => {});
+  flush.current = () => {
+    const p = pending.current;
+    pending.current = null;
+    if (!p) return;
+    const latest = projects.find(x => x.id === p.project.id) || p.project;
+    const next: InvoiceDraft = { ...latest.invoices?.[p.kind], ...p.draft };
+    (Object.keys(next) as (keyof InvoiceDraft)[]).forEach(k => !next[k] && delete next[k]);
+    onUpdateProject(latest.id, { invoices: { ...latest.invoices, [p.kind]: next } });
+  };
   useEffect(() => {
+    if (typing) return;
+    const timer = setTimeout(() => {
+      if (!pending.current) return;
+      flush.current();
+      setDraft({});
+    }, 700);
+    return () => clearTimeout(timer);
+  }, [draft, typing]);
+  // Pindah klien, jenis tagihan atau halaman: simpan dulu yang belum tersimpan
+  useEffect(
+    () => () => {
+      flush.current();
+      setDraft({});
+    },
+    [project?.id, kind]
+  );
+  const edit = (patch: InvoiceDraft) => {
     if (!project) return;
-    // DP is due right away; settlement is due a few days before the event (terms: H-3)
-    if (kind === 'dp') setDueDate(issueDate);
-    else if (kind !== 'hari-h' && project.eventDate) {
-      const d = parseDate(project.eventDate)!;
-      d.setDate(d.getDate() - 3);
-      const due = toIsoDate(d);
-      setDueDate(due < issueDate ? issueDate : due);
-    } else setDueDate(project.eventDate || issueDate);
-  }, [kind, project?.id, issueDate]);
+    const next = { ...draftRef.current, ...patch };
+    draftRef.current = next;
+    setDraft(next);
+    const complete = Object.fromEntries(Object.entries(next).filter(([k, v]) => k === 'note' || !v || v >= '2000')) as InvoiceDraft;
+    pending.current = { project, kind, draft: complete };
+  };
 
   if (!project) {
     return (
@@ -66,12 +94,19 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, s
     );
   }
 
+  const saved: InvoiceDraft = { ...project.invoices?.[kind], ...draft };
+  const issueDate = saved.issueDate || isoToday();
+  const autoDue = defaultDueDate(kind, project.eventDate, issueDate);
+  const dueDate = saved.dueDate || autoDue;
+  const note = saved.note || '';
   const invoice = buildInvoice(project, { kind, issueDate, dueDate, paketList, addonList });
 
   const savePdf = async () => {
     setSaving(true);
     try {
       const file = await saveInvoice({ project, invoice, settings, note });
+      // Tanggal terbit dikunci, supaya nomor invoice yang sudah dipegang klien tidak berubah bulan depan
+      if (!project.invoices?.[kind]?.issueDate) edit({ issueDate });
       toast(`Tersimpan di Downloads: ${file}`);
     } catch (e) {
       console.error('Gagal membuat PDF:', e);
@@ -119,11 +154,23 @@ export const InvoicePage: React.FC<InvoicePageProps> = ({ projects, projectId, s
             {() => <Segmented<InvoiceKind> layoutId="inv-kind" size="sm" value={kind} onChange={setKind} options={INVOICE_KINDS.map(k => ({ value: k.value, label: k.label }))} />}
           </Field>
           <div className="grid grid-cols-2 gap-3">
-            <Field label="Tanggal">{id => <Input id={id} type="date" value={issueDate} onChange={e => setIssueDate(e.target.value)} />}</Field>
-            <Field label="Jatuh tempo">{id => <Input id={id} type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} />}</Field>
+            <Field label="Tanggal">{id => <Input id={id} type="date" value={issueDate} onChange={e => edit({ issueDate: e.target.value })} />}</Field>
+            <Field label="Jatuh tempo">{id => <Input id={id} type="date" value={dueDate} onChange={e => edit({ dueDate: e.target.value })} />}</Field>
           </div>
+          <p className="text-[11px] leading-relaxed text-zinc-500">
+            {dueDate === autoDue ? (
+              kind === 'dp' ? 'Uang muka jatuh tempo saat invoice terbit.' : kind === 'hari-h' ? 'Jatuh tempo di hari acara.' : 'Otomatis H-3 sebelum acara, sesuai ketentuan.'
+            ) : (
+              <>
+                Diubah sendiri.{' '}
+                <button type="button" onClick={() => edit({ dueDate: '' })} className="font-semibold text-zinc-900 underline underline-offset-2">
+                  Kembalikan ke {formatDateShort(autoDue)}
+                </button>
+              </>
+            )}
+          </p>
           <Field label="Catatan untuk klien" hint="Kosongkan untuk memakai catatan default">
-            {id => <Textarea id={id} rows={2} value={note} onChange={e => setNote(e.target.value)} placeholder={settings.invoiceNotes} />}
+            {id => <Textarea id={id} rows={2} value={note} onChange={e => edit({ note: e.target.value })} placeholder={settings.invoiceNotes} />}
           </Field>
         </Card>
 

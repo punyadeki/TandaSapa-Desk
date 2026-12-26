@@ -1120,6 +1120,7 @@ export default function App() {
       id: `proj-${Date.now()}`,
       no: projects.length + 1,
       client: `${project.client} (Copy)`,
+      invoices: undefined,
       updatedAt: new Date().toISOString()
     };
     const calculated = calculateProjectMetrics(newProject);
@@ -1618,7 +1619,7 @@ export default function App() {
                     'view_invoice',
                     <InvoiceRoute
                       render={projectId => (
-                        <InvoicePage projects={projects} projectId={projectId} settings={invoiceSettings} paketList={paketList} addonList={addonList} />
+                        <InvoicePage projects={projects} projectId={projectId} settings={invoiceSettings} paketList={paketList} addonList={addonList} onUpdateProject={handleUpdateProject} />
                       )}
                     />
                   )}

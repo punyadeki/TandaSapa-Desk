@@ -67,6 +67,12 @@ export interface ManpowerAssignment {
 // -------------------------------------------------------------
 // TABLE 1: TRACKER CLIENT (The Main CRUD & Source of Truth)
 // -------------------------------------------------------------
+export interface InvoiceDraft {
+  issueDate?: string;
+  dueDate?: string;
+  note?: string;
+}
+
 export interface Project {
   id: string;
   no: number;
@@ -214,6 +220,8 @@ export interface Project {
   progress?: number;
   estimatedBudget?: number;
   actualCost?: number;
+  /** Isian invoice yang diubah sendiri, per jenis tagihan; yang kosong memakai nilai otomatis */
+  invoices?: Partial<Record<'lengkap' | 'dp' | 'pelunasan' | 'hari-h', InvoiceDraft>>;
   manpower?: Array<{ staffId: string; staffName: string; role: string; fee: number; paidStatus: 'Unpaid' | 'Paid' }>;
   checklist?: Array<{ id: string; text: string; completed: boolean }>;
   updatedAt?: string;
