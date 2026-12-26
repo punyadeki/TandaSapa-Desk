@@ -6,7 +6,7 @@ import { Op, PAGE } from './invoiceLayout';
 
 const color = (hex: string) => rgb(parseInt(hex.slice(1, 3), 16) / 255, parseInt(hex.slice(3, 5), 16) / 255, parseInt(hex.slice(5, 7), 16) / 255);
 
-export async function renderInvoicePdf(pages: Op[][], meta: { title: string; author: string }): Promise<Uint8Array> {
+export async function renderInvoicePdf(ops: Op[], meta: { title: string; author: string }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.registerFontkit(fontkit);
   doc.setTitle(meta.title, { showInWindowTitleBar: true });
@@ -16,15 +16,13 @@ export async function renderInvoicePdf(pages: Op[][], meta: { title: string; aut
 
   const fonts = new Map<FontKey, PDFFont>();
   const images = new Map<string, PDFImage>();
-  for (const op of pages.flat()) {
+  for (const op of ops) {
     if (op.type === 'text' && !fonts.has(op.font)) fonts.set(op.font, await doc.embedFont(FONT_BYTES[op.font], { subset: true, features: FEATURES }));
     if (op.type === 'image' && !images.has(op.src)) images.set(op.src, await doc.embedPng(dataUrlBytes(op.src)));
   }
 
-  for (const ops of pages) {
-    const page = doc.addPage([PAGE.width, PAGE.height]);
-    for (const op of ops) draw(doc, page, op, fonts, images);
-  }
+  const page = doc.addPage([PAGE.width, PAGE.height]);
+  for (const op of ops) draw(doc, page, op, fonts, images);
   return doc.save();
 }
 

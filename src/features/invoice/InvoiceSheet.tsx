@@ -44,9 +44,9 @@ function loadLogo(url?: string): Promise<Logo | null> {
 
 /** Buat PDF lalu simpan ke Downloads. Mengembalikan nama file */
 export async function saveInvoice(props: InvoiceSheetProps): Promise<string> {
-  const pages = layoutInvoice({ ...props, logo: await loadLogo(props.settings.logoUrl) });
+  const ops = layoutInvoice({ ...props, logo: await loadLogo(props.settings.logoUrl) });
   const name = invoiceFileName(props.invoice.number, props.project.client);
-  return saveInvoicePdf(name, await renderInvoicePdf(pages, { title: name.replace(/\.pdf$/, ''), author: 'TandaSapa' }));
+  return saveInvoicePdf(name, await renderInvoicePdf(ops, { title: name.replace(/\.pdf$/, ''), author: 'TandaSapa' }));
 }
 
 /** Pratinjau A4: gambar yang sama persis dengan isi PDF */
@@ -63,19 +63,15 @@ const InvoiceSheet: React.FC<InvoiceSheetProps> = ({ project, invoice, settings,
   useEffect(() => {
     loadPreviewFonts().finally(() => setFontsReady(true));
   }, []);
-  const pages = useMemo(() => (logo === undefined ? [] : layoutInvoice({ project, invoice, settings, note, logo })), [project, invoice, settings, note, logo]);
+  const ops = useMemo(() => (logo === undefined ? null : layoutInvoice({ project, invoice, settings, note, logo })), [project, invoice, settings, note, logo]);
 
-  if (!fontsReady || !pages.length) return <SheetPlaceholder />;
+  if (!fontsReady || !ops) return <SheetPlaceholder />;
   return (
-    <div className="mx-auto w-full max-w-[820px] space-y-6">
-      {pages.map((ops, i) => (
-        <svg key={i} viewBox={`0 0 ${PAGE.width} ${PAGE.height}`} role="img" aria-label={`${invoice.title} ${invoice.number}, halaman ${i + 1}`} className="block w-full bg-white shadow-xl shadow-zinc-900/5">
-          {ops.map((op, n) => (
-            <Shape key={n} op={op} />
-          ))}
-        </svg>
+    <svg viewBox={`0 0 ${PAGE.width} ${PAGE.height}`} role="img" aria-label={`${invoice.title} ${invoice.number}`} className="mx-auto block w-full max-w-[820px] bg-white shadow-xl shadow-zinc-900/5">
+      {ops.map((op, n) => (
+        <Shape key={n} op={op} />
       ))}
-    </div>
+    </svg>
   );
 };
 export default InvoiceSheet;

@@ -56,7 +56,18 @@ export interface Glyphs {
   /** Lebar per 1 pt ukuran huruf */
   width: number;
 }
+// Teks yang sama diukur berkali-kali saat mencari jarak yang pas dan saat mengetik catatan
+const shaped = new Map<string, Glyphs>();
 export function shape(text: string, key: FontKey): Glyphs {
+  const id = `${key}|${text}`;
+  let glyphs = shaped.get(id);
+  if (!glyphs) {
+    if (shaped.size > 5000) shaped.clear();
+    shaped.set(id, (glyphs = measure(text, key)));
+  }
+  return glyphs;
+}
+function measure(text: string, key: FontKey): Glyphs {
   const f = FONTS[key];
   const run = f.layout(text, FEATURES);
   const kerning = run.glyphs.map((g: any, i: number) => ((run.positions[i].xAdvance - g.advanceWidth) * 1000) / f.unitsPerEm);

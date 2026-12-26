@@ -9,12 +9,6 @@ import { clean, FontKey, textWidth } from './invoiceFonts';
  * pratinjau (InvoiceDocument, SVG) dan file PDF (invoicePdf). Jadi yang tampil = yang tersimpan.
  */
 export const PAGE = { width: 595.28, height: 841.89 };
-const LEFT = 56;
-const RIGHT = PAGE.width - 56;
-const WIDTH = RIGHT - LEFT;
-const TOP = 52;
-/** Batas bawah isi; di bawahnya penutup & kontak */
-const BOTTOM = PAGE.height - 92;
 
 const INK = '#18181B';
 const TEXT = '#3F3F46';
@@ -55,19 +49,44 @@ interface LayoutInput {
   logo: Logo | null;
 }
 
-/** Longgar bila muat satu halaman; kalau tidak, jaraknya dirapatkan dulu sebelum pindah halaman */
-export function layoutInvoice(input: LayoutInput): Op[][] {
-  const roomy = compose(input, false);
-  return roomy.length === 1 ? roomy : compose(input, true);
+/**
+ * Invoice selalu satu lembar. Jarak dirapatkan sedikit demi sedikit sampai muat; kalau jarak paling rapat pun
+ * belum cukup, isinya diperkecil. Jadi invoice pendek tetap lega dan yang panjang tetap satu halaman.
+ */
+export function layoutInvoice(input: LayoutInput): Op[] {
+  for (const tight of [0, 0.25, 0.5, 0.75, 1]) {
+    const page = compose(input, tight, 1);
+    if (page.fits) return page.ops;
+  }
+  let scale = 0.98;
+  let page = compose(input, 1, scale);
+  while (!page.fits && scale > 0.3) page = compose(input, 1, (scale -= 0.02));
+  return page.ops.map(op => scaleOp(op, scale));
 }
 
-function compose(input: LayoutInput, compact: boolean): Op[][] {
-  /** Jarak longgar atau rapat */
-  const gap = (roomy: number, tight: number) => (compact ? tight : roomy);
+function scaleOp(op: Op, k: number): Op {
+  if (op.type === 'line') return { ...op, x1: op.x1 * k, x2: op.x2 * k, y1: op.y1 * k, y2: op.y2 * k };
+  const at = { x: op.x * k, y: op.y * k };
+  if (op.type === 'text') return { ...op, ...at, size: op.size * k, tracking: op.tracking * k };
+  if (op.type === 'symbol') return { ...op, ...at, h: op.h * k };
+  return { ...op, ...at, w: op.w * k, h: op.h * k };
+}
+
+/** Susun di kertas seukuran A4 / scale, supaya setelah diperkecil margin dan lebarnya tetap A4 */
+function compose(input: LayoutInput, tight: number, scale: number): { ops: Op[]; fits: boolean } {
+  const pageHeight = PAGE.height / scale;
+  const LEFT = 56 / scale;
+  const RIGHT = PAGE.width / scale - LEFT;
+  const WIDTH = RIGHT - LEFT;
+  const TOP = 52 / scale;
+  /** Batas bawah isi; di bawahnya penutup & kontak */
+  const BOTTOM = pageHeight - 92;
+  /** Jarak di antara longgar (0) dan rapat (1) */
+  const gap = (roomy: number, dense: number) => roomy + (dense - roomy) * tight;
   const { project, invoice, settings, note, logo } = input;
-  const pages: Op[][] = [[]];
+  const ops: Op[] = [];
   let y = TOP;
-  const add = (op: Op) => pages[pages.length - 1].push(op);
+  const add = (op: Op) => ops.push(op);
 
   const text = (value: string, x: number, baseline: number, o: TextOptions = {}) => {
     const { font = 'body', size = 9, color = TEXT, tracking = 0, align = 'left' } = o;
@@ -104,17 +123,6 @@ function compose(input: LayoutInput, compact: boolean): Op[][] {
     }
     return out;
   };
-  /** Pindah halaman bila blok setinggi h tidak muat */
-  const need = (h: number) => {
-    if (y + h <= BOTTOM) return;
-    pages.push([]);
-    y = TOP;
-    label(invoice.number, LEFT, y);
-    text(project.client || '', RIGHT, y, { font: 'title', size: 10, color: INK, align: 'right' });
-    rule(y + 12);
-    y += 36;
-  };
-
   // Kop: logo dan nomor
   if (logo) {
     const scale = Math.min(74 / logo.width, 44 / logo.height);
@@ -124,7 +132,7 @@ function compose(input: LayoutInput, compact: boolean): Op[][] {
   text(invoice.number, RIGHT, TOP + 19, { font: 'number', size: 9, color: INK, align: 'right', tracking: 0.2 });
 
   // Nama klien
-  y = gap(162, 126);
+  y = TOP + gap(110, 74);
   label('Ditagihkan kepada', LEFT, y);
   let size = gap(46, 38);
   const client = project.client || 'Klien';
@@ -176,7 +184,6 @@ function compose(input: LayoutInput, compact: boolean): Op[][] {
     const title = wrap(l.description.replace(' — ', ' · '), 268, 'title', 12);
     const detail = wrap(l.detail || '', 268, 'body', 8.5);
     const h = gap(18, 14) + title.length * 15 + detail.length * 12.5 + gap(7, 4);
-    need(h);
     let at = y + gap(21, 18);
     const first = at;
     title.forEach(t => {
@@ -201,7 +208,6 @@ function compose(input: LayoutInput, compact: boolean): Op[][] {
   rule(y, INK);
   lines.forEach(lineRow);
   if (invoice.kind !== 'hari-h' && invoice.postEventLines.length > 0) {
-    need(80);
     y += 26;
     label('Tagihan hari-H', LEFT, y);
     y += 10;
@@ -220,7 +226,6 @@ function compose(input: LayoutInput, compact: boolean): Op[][] {
     invoice.payments.forEach(p => rows.push({ name: `${p.label}${p.date ? ` · ${formatDateShort(p.date)}` : ''}`, value: `− ${rp(p.amount)}` }));
   }
   const rowHeight = gap(16, 14.5);
-  need(rows.length * rowHeight + 86);
   y += gap(8, 5);
   rows.forEach(r => {
     y += rowHeight;
@@ -249,11 +254,8 @@ function compose(input: LayoutInput, compact: boolean): Op[][] {
   const COL = LEFT + 196;
   const terms = wrap(settings.termsAndConditions || '', RIGHT - COL, 'body', 8);
   const noteLines = wrap(note || settings.invoiceNotes || '', RIGHT - COL, 'displayItalic', 11.5);
-  const noteHeight = noteLines.length ? 10 + noteLines.length * 14 : 0;
-  const rightHeight = (terms.length ? 16 + terms.length * 12 : 0) + noteHeight;
-  // Ketentuan yang sangat panjang boleh berlanjut ke halaman berikutnya
-  need(Math.min(gap(26, 22) + Math.max(banks.length * 46, rightHeight), BOTTOM - TOP - 60));
   y += gap(26, 22);
+  const bankEnd = y + banks.length * 46;
   if (banks.length) {
     label('Pembayaran', LEFT, y);
     banks.forEach(([name, account, holder], i) => {
@@ -267,13 +269,11 @@ function compose(input: LayoutInput, compact: boolean): Op[][] {
     label('Ketentuan', COL, y);
     y += 16;
     terms.forEach(t => {
-      need(12);
       text(t, COL, y, { size: 8 });
       y += 12;
     });
   }
   if (noteLines.length) {
-    need(noteHeight);
     y += terms.length ? 10 : 2;
     noteLines.forEach(l => {
       text(l, COL, y, { font: 'displayItalic', size: 11.5, color: TEXT });
@@ -281,25 +281,19 @@ function compose(input: LayoutInput, compact: boolean): Op[][] {
     });
   }
 
-  // Penutup di setiap halaman: pengirim di kiri, kontak di kanan
+  const fits = Math.max(y, bankEnd) <= BOTTOM;
+
+  // Penutup: pengirim di kiri, kontak di kanan
+  const base = pageHeight - 76;
+  rule(base);
+  add({ type: 'symbol', x: LEFT, y: base + 14, h: 25, color: INK });
+  text(brandName(settings.signatureName || settings.companyName), LEFT + 29, base + 25, { font: 'display', size: 15, color: INK });
+  label(settings.signatureRole || 'Finance & Operation', LEFT + 29, base + 37, { size: 6, tracking: 1.4 });
   const info = [
     [settings.companyPhone && `WA ${settings.companyPhone}`, settings.companyEmail].filter(Boolean).join('   ·   '),
     [settings.instagram, (settings.companyAddress || '').replace(/\s*\r?\n\s*/g, ', ')].filter(Boolean).join('   ·   ')
   ];
-  pages.forEach((ops, i) => {
-    const base = PAGE.height - 76;
-    const push = (o: Op) => ops.push(o);
-    const put = (value: string, x: number, b: number, font: FontKey, s: number, color: string, tracking = 0, right = false) => {
-      const t = clean(value, font);
-      if (t) push({ type: 'text', x: right ? x - textWidth(t, font, s, tracking) : x, y: b, text: t, font, size: s, color, tracking });
-    };
-    push({ type: 'line', x1: LEFT, x2: RIGHT, y1: base, y2: base, color: LINE, width: 0.6 });
-    push({ type: 'symbol', x: LEFT, y: base + 14, h: 25, color: INK });
-    put(brandName(settings.signatureName || settings.companyName), LEFT + 29, base + 25, 'display', 15, INK);
-    put((settings.signatureRole || 'Finance & Operation').toUpperCase(), LEFT + 29, base + 37, 'label', 6, MUTED, 1.4);
-    // Alamat panjang dipotong supaya tidak menabrak nama pengirim
-    info.forEach((v, n) => put(wrap(v, 290, 'body', 8)[0] || '', RIGHT, base + 24 + n * 12.5, 'body', 8, MUTED, 0, true));
-    if (pages.length > 1) put(`${i + 1} / ${pages.length}`, RIGHT, PAGE.height - 22, 'body', 7, SUBTLE, 0, true);
-  });
-  return pages;
+  // Alamat panjang dipotong supaya tidak menabrak nama pengirim
+  info.forEach((v, n) => text(wrap(v, 290, 'body', 8)[0] || '', RIGHT, base + 24 + n * 12.5, { size: 8, color: MUTED, align: 'right' }));
+  return { ops, fits };
 }
