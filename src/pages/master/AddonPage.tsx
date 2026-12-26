@@ -8,13 +8,16 @@ import { formatCurrencyIDR } from '../../utils/formatters';
 /** Ids the editor & invoice look up directly (quota, RSVP, device, overtime, manual call, RSVP standalone) */
 const CORE_IDS = ['a1', 'a2', 'a3', 'a4', 'a5', 'a6', 'a7', 'a10', 'a11'];
 
+/** Item yang HPP-nya diambil dari tabel ini */
+const HPP_IDS = ['a4', 'a7'];
+
 export const AddonPage: React.FC<{ addons: MasterAddon[]; onChange: (list: MasterAddon[]) => void }> = ({ addons, onChange }) => {
 
   return (
     <MasterTable<MasterAddon>
       title="Add-on"
       accent="& tarif"
-      description="Harga jual dipakai otomatis di editor project & invoice. HPP dipakai untuk menghitung laba add-on."
+      description="Harga jual dipakai otomatis di editor project & invoice. HPP di sini hanya dipakai untuk extra device dan manual call; kuota, RSVP dan lembur dihitung dari biaya per tamu dan rate card kru."
       icon={Layers}
       itemLabel="Add-on"
       rows={addons}
@@ -32,12 +35,12 @@ export const AddonPage: React.FC<{ addons: MasterAddon[]; onChange: (list: Maste
         },
         { key: 'satuan', header: 'Satuan', render: a => <span className="text-xs text-zinc-500">{a.satuan || '—'}</span> },
         { key: 'price', header: 'Harga jual', align: 'right', render: a => <Num>{a.basePrice ? formatCurrencyIDR(a.basePrice) : 'Sesuai lokasi'}</Num> },
-        { key: 'hpp', header: 'HPP', align: 'right', render: a => <Num tone={a.hppPrice ? 'default' : 'muted'}>{a.hppPrice ? formatCurrencyIDR(a.hppPrice) : '—'}</Num> },
+        { key: 'hpp', header: 'HPP', align: 'right', render: a => (HPP_IDS.includes(a.id) ? <Num>{formatCurrencyIDR(a.hppPrice)}</Num> : <Num tone="muted">Otomatis</Num>) },
         {
           key: 'margin',
           header: 'Margin',
           align: 'right',
-          render: a => (a.basePrice > 0 && a.hppPrice ? <Num>{Math.round(((a.basePrice - a.hppPrice) / a.basePrice) * 100)}%</Num> : <Num tone="muted">—</Num>)
+          render: a => (HPP_IDS.includes(a.id) && a.basePrice > 0 && a.hppPrice ? <Num>{Math.round(((a.basePrice - a.hppPrice) / a.basePrice) * 100)}%</Num> : <Num tone="muted">—</Num>)
         }
       ]}
       fields={[

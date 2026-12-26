@@ -1,5 +1,5 @@
-import { IndividualCrewPayment, MasterCrewRate, MasterPaket, PaidByPerson, Project } from '../../types';
-import { PRICELIST_2026 } from '../../data/pricelist';
+import { IndividualCrewPayment, PaidByPerson, Project } from '../../types';
+import { projectRates } from '../../utils/hpp';
 
 export interface CrewSlot {
   id: string; // 'spv' | 'backend' | 'teknisi' | 'crew-0' …
@@ -12,55 +12,29 @@ export interface CrewSlot {
   paid: boolean;
 }
 
-const rateOf = (rates: MasterCrewRate[], id: string, fallback: number) => rates.find(r => r.id === id)?.feePerEvent ?? fallback;
-const otRateOf = (rates: MasterCrewRate[], id: string, fallback: number) => rates.find(r => r.id === id)?.feeOvertimePerJam ?? fallback;
-
 /**
- * Who is paid what for one event. Fees come from the same package costing as the HPP
- * (locked projects use their snapshot), so the honor paid equals the cost that was budgeted.
+ * Who is paid what for one event. Same rates and quantities as the HPP lines, so the honor paid always equals
+ * the cost that was budgeted.
  */
-export function getCrewSlots(project: Project, paketList: MasterPaket[], crewRates: MasterCrewRate[]): CrewSlot[] {
-  const paket = paketList.find(p => p.namaPaket?.toLowerCase().trim() === (project.packageName || '').toLowerCase().trim());
-  const snap = project.hppSnapshot?.isLocked ? project.hppSnapshot : undefined;
-  const isBasic = project.packageName === 'Basic';
-  const isRsvpOnly = project.serviceType === 'RSVP Saja';
+export function getCrewSlots(project: Project): CrewSlot[] {
+  const r = projectRates(project);
+  const onSite = project.serviceType !== 'RSVP Saja';
   const payments = project.crewPayments || {};
   const legacyAllPaid = project.crewPayrollStatus === 'Paid' && Object.keys(payments).length === 0;
-
-  const spvRateId = paket?.recipe?.spvRateId || 'cr1';
-  const spvFee = isBasic || isRsvpOnly ? 0 : snap?.snapshotRates.spvBaseFee ?? paket?.hppGajiSpv ?? rateOf(crewRates, spvRateId, 200_000);
-  const backendFee = snap ? snap.breakdown.find(b => b.label.startsWith('Gaji Backend'))?.amount ?? 0 : paket?.hppBackend ?? rateOf(crewRates, 'cr3', 100_000);
-  const operatorFee = isRsvpOnly ? 0 : snap?.snapshotRates.crewBaseFee ?? paket?.hppGajiCrew ?? rateOf(crewRates, isBasic ? 'cr5' : 'cr4', 200_000);
-  const teknisi = project.picTeknisi && project.picTeknisi !== '-' ? project.picTeknisi : null;
+  const named = (name: string | undefined, fallback: string) => (name && name !== '-' ? name : fallback);
 
   const slots: Omit<CrewSlot, 'paid' | 'payment'>[] = [];
-  if (spvFee > 0) {
-    const ot = (project.overtimeSpvHours || 0) * otRateOf(crewRates, spvRateId, 100_000);
-    slots.push({ id: 'spv', role: 'SPV', person: project.picTandaSapa || 'Deki', baseFee: spvFee, overtimeFee: ot, total: spvFee + ot });
-  }
-  if (backendFee > 0) {
-    slots.push({ id: 'backend', role: 'Backend · data & QR', person: project.picBackend && project.picBackend !== '-' ? project.picBackend : 'Yoghi', baseFee: backendFee, overtimeFee: 0, total: backendFee });
-  }
-  if (teknisi) {
-    const fee = snap?.snapshotRates.teknisiFee ?? rateOf(crewRates, 'cr6', 200_000);
-    slots.push({ id: 'teknisi', role: 'Teknisi', person: teknisi, baseFee: fee, overtimeFee: 0, total: fee });
-  }
-  if (operatorFee > 0) {
-    const devices = Math.max(1, paket?.recipe?.operatorCount ?? 1) + (project.extraDeviceQty || 0);
-    // Operator overtime is billed per device-hour; the crew share is the operator OT rate × those hours
-    const otTotal = (project.overtimeOperatorHours || 0) * otRateOf(crewRates, 'cr4', PRICELIST_2026.overtimeOperatorPerHourPerDevice / 2);
-    for (let i = 0; i < devices; i++) {
-      const name = project.picScans?.[i];
-      const ot = otTotal / devices;
-      slots.push({
-        id: `crew-${i}`,
-        role: `Operator device ${i + 1}`,
-        person: name && name !== '-' ? name : 'Belum ditentukan',
-        baseFee: operatorFee,
-        overtimeFee: ot,
-        total: operatorFee + ot
-      });
-    }
+  const add = (id: string, role: string, person: string, baseFee: number, overtimeFee = 0) => {
+    if (baseFee + overtimeFee > 0) slots.push({ id, role, person, baseFee, overtimeFee, total: baseFee + overtimeFee });
+  };
+  if (onSite) add('spv', 'SPV', named(project.picTandaSapa, 'Deki'), r.spvBaseFee, (project.overtimeSpvHours || 0) * r.spvOtRate);
+  add('backend', 'Backend · data & QR', named(project.picBackend, 'Yoghi'), r.backendFee ?? 0);
+  if (onSite) {
+    if (project.picTeknisi && project.picTeknisi !== '-') add('teknisi', 'Teknisi', project.picTeknisi, r.teknisiFee);
+    const devices = (r.operatorCount ?? 1) + (project.extraDeviceQty || 0);
+    // Operator overtime is entered in device-hours, so it is spread over the devices
+    const ot = ((project.overtimeOperatorHours || 0) * r.crewOtRate) / devices;
+    for (let i = 0; i < devices; i++) add(`crew-${i}`, `Operator device ${i + 1}`, named(project.picScans?.[i], 'Belum ditentukan'), r.crewBaseFee, ot);
   }
 
   return slots.map(s => {

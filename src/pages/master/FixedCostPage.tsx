@@ -52,8 +52,9 @@ export const FixedCostPage: React.FC<FixedCostPageProps> = ({ items, costingPara
         ]}
         fields={[
           { key: 'item', label: 'Nama pos biaya', type: 'text', wide: true, required: true },
-          { key: 'biayaPerBulan', label: 'Biaya per bulan', type: 'money', hint: 'Biaya tahunan diisi otomatis × 12' },
           { key: 'siklusPembayaran', label: 'Siklus bayar', type: 'select', options: ['Bulanan', 'Tahunan', 'Per Event'] },
+          { key: 'biayaPerBulan', label: 'Biaya per bulan', type: 'money', hint: 'Diisi bila dibayar bulanan' },
+          { key: 'biayaPerTahun', label: 'Biaya per tahun', type: 'money', hint: 'Diisi bila dibayar tahunan; per bulannya dibagi 12' },
           { key: 'tipe', label: 'Jenis', type: 'select', options: ['Biaya Operasional Bulanan', 'Biaya Langganan / Software', 'Bahan Habis Pakai'] },
           { key: 'kategori', label: 'Kategori pengeluaran', type: 'select', options: EXPENSE_CATEGORIES },
           { key: 'tanggalRenewal', label: 'Jatuh tempo', type: 'text', hint: 'mis. Tanggal 25 tiap bulan' },
@@ -72,7 +73,11 @@ export const FixedCostPage: React.FC<FixedCostPageProps> = ({ items, costingPara
           autoSyncToLogOps: true,
           keterangan: ''
         })}
-        normalize={i => ({ ...i, biayaPerTahun: (Number(i.biayaPerBulan) || 0) * 12 })}
+        normalize={i =>
+          i.siklusPembayaran === 'Tahunan'
+            ? { ...i, biayaPerBulan: Math.round((Number(i.biayaPerTahun) || 0) / 12) }
+            : { ...i, biayaPerTahun: (Number(i.biayaPerBulan) || 0) * 12 }
+        }
         onChange={onChange}
       />
     </div>

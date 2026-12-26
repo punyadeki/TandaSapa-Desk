@@ -1,4 +1,4 @@
-import { MonthlyOmzetDistribution, MutationRecord, Project } from '../../types';
+import { MutationRecord, Project } from '../../types';
 import { daysFromToday, isCancelled } from '../../utils/status';
 
 /** Payments for events further away than this stay in escrow */
@@ -38,14 +38,4 @@ export function heldClientFunds(projects: Project[], mutations: MutationRecord[]
     })
     .filter(x => (x.upcoming && x.paid > 0) || x.inEscrow > 0)
     .sort((a, b) => a.days - b.days);
-}
-
-/** Year-to-date 30/20 transfers still owed: the target from cash received minus what was actually moved */
-export function allocationShortfall(months: MonthlyOmzetDistribution[], uptoMonthIndex: number): { gaji: number; laba: number } {
-  const ytd = months.slice(0, uptoMonthIndex + 1);
-  const sum = (k: keyof MonthlyOmzetDistribution) => ytd.reduce((s, r) => s + (Number(r[k]) || 0), 0);
-  return {
-    gaji: Math.max(0, sum('targetGajiFounder30') - sum('gajiFounderAktual')),
-    laba: Math.max(0, sum('targetLabaDitahan20') - sum('labaDitahanAktual'))
-  };
 }

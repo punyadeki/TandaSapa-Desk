@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Check, ImagePlus, Pencil, Plus, Receipt, Repeat, Search, Trash2 } from 'lucide-react';
-import { ExpenseCategory, LogPengeluaranOps, MasterBahanDanSubs, MasterCrewRate, MasterPaket, PaidByPerson, Project } from '../../types';
+import { ExpenseCategory, LogPengeluaranOps, MasterBahanDanSubs, PaidByPerson, Project } from '../../types';
 import { Badge, Card, CardHeader, EmptyState, Segmented, Stat, StatGrid } from '../../components/ui/Card';
 import { Button, IconButton } from '../../components/ui/Button';
 import { Field, Input, MoneyInput, Select, Textarea } from '../../components/ui/Field';
@@ -17,8 +17,6 @@ interface ExpensesPageProps {
   expenses: LogPengeluaranOps[];
   projects: Project[];
   fixedCosts: MasterBahanDanSubs[];
-  paketList: MasterPaket[];
-  crewRates: MasterCrewRate[];
   onAdd: (expense: Omit<LogPengeluaranOps, 'id'>) => void;
   onUpdate: (id: string, patch: Partial<LogPengeluaranOps>) => void;
   onDelete: (id: string) => void;
@@ -28,7 +26,10 @@ type Scope = 'all' | 'PROJECT' | 'OVERHEAD';
 
 const thisMonth = () => isoToday().slice(0, 7);
 
-export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, fixedCosts, paketList, crewRates, onAdd, onUpdate, onDelete }) => {
+/** Nominal sekali bayar: setahun penuh untuk biaya tahunan */
+const billOf = (b: MasterBahanDanSubs) => (b.siklusPembayaran === 'Tahunan' ? b.biayaPerTahun : b.biayaPerBulan);
+
+export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, fixedCosts, onAdd, onUpdate, onDelete }) => {
   const { toast, confirm } = useFeedback();
   const [searchParams] = useSearchParams();
   // ?bulan=2026-09 (or "all") opens a specific month, e.g. from a ledger row on Rekening
@@ -59,7 +60,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, 
     () =>
       expenses
         .filter(inMonth)
-        .filter(e => scope === 'all' || (scope === 'PROJECT' ? e.allocationType === 'PROJECT' : e.allocationType !== 'PROJECT' && e.allocationType !== 'STOCK'))
+        .filter(e => scope === 'all' || (scope === 'PROJECT' ? e.allocationType === 'PROJECT' : !e.allocationType || e.allocationType === 'OVERHEAD'))
         .filter(e => !category || e.kategori === category)
         .filter(e => {
           if (!query) return true;
@@ -82,9 +83,11 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, 
   };
 
   const monthItems = expenses.filter(inMonth);
-  const paid = monthItems.filter(e => e.status === 'Lunas');
-  const kasKeluar = paid.reduce((s, e) => s + e.nominal, 0);
-  const overhead = paid.filter(e => e.allocationType !== 'STOCK' && (e.allocationType !== 'PROJECT' || unbookedReason(e))).reduce((s, e) => s + e.nominal, 0);
+  // Kas keluar menurut tanggal uang bergerak; overhead menurut tanggal biayanya, termasuk talangan yang belum diganti
+  const kasKeluar = expenses
+    .filter(e => e.status === 'Lunas' && (month === 'all' || (e.tanggalDiganti || e.tanggal || '').startsWith(month)))
+    .reduce((s, e) => s + e.nominal, 0);
+  const overhead = monthItems.filter(e => !e.allocationType || e.allocationType === 'OVERHEAD' || unbookedReason(e)).reduce((s, e) => s + e.nominal, 0);
   const owed = expenses.filter(e => e.status === 'Talangan - Belum Diganti');
   const owedBy = (who: PaidByPerson) => owed.filter(e => e.dibayarOleh === who).reduce((s, e) => s + e.nominal, 0);
   const owedTotal = owed.reduce((s, e) => s + e.nominal, 0);
@@ -93,8 +96,8 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, 
     () =>
       projects
         .filter(p => p.eventDate && p.eventDate <= isoToday() && !isCancelled(p) && !isProspect(p))
-        .reduce((s, p) => s + getCrewSlots(p, paketList, crewRates).reduce((t, x) => t + (x.paid ? 0 : x.total), 0), 0),
-    [projects, paketList, crewRates]
+        .reduce((s, p) => s + getCrewSlots(p).reduce((t, x) => t + (x.paid ? 0 : x.total), 0), 0),
+    [projects]
   );
 
   // Recurring costs from Master Data not yet recorded for the selected month
@@ -103,10 +106,10 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, 
       ? []
       : fixedCosts.filter(
           b =>
-            b.biayaPerBulan > 0 &&
+            billOf(b) > 0 &&
             b.siklusPembayaran !== 'Per Event' &&
             b.autoSyncToLogOps !== false &&
-            !expenses.some(e => (e.tanggal || '').startsWith(month) && (e.sourceId === b.id || (e.allocationType !== 'PROJECT' && (e.deskripsi || '').includes(b.item))))
+            !expenses.some(e => (e.tanggal || '').startsWith(b.siklusPembayaran === 'Tahunan' ? month.slice(0, 4) : month) && (e.sourceId === b.id || (e.allocationType !== 'PROJECT' && (e.deskripsi || '').includes(b.item))))
         );
 
   const recordFixed = (items: MasterBahanDanSubs[]) => {
@@ -115,7 +118,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, 
         tanggal: `${month}-01`,
         deskripsi: b.item,
         kategori: b.kategori || (b.tipe === 'Biaya Langganan / Software' ? 'Software & Server Cloud' : 'Operasional Venue'),
-        nominal: b.biayaPerBulan,
+        nominal: billOf(b),
         dibayarOleh: 'Kas Kantor',
         status: 'Lunas',
         bulan: month,
@@ -200,7 +203,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, 
 
       <StatGrid columns={4}>
         <Stat label="Kas keluar" value={rp(kasKeluar)} hint={month === 'all' ? 'Semua bulan · lunas' : `${monthLabel(month)} · lunas`} />
-        <Stat label="Overhead kantor" value={rp(overhead)} hint="Tidak ditanggung HPP event" />
+        <Stat label="Overhead kantor" value={rp(overhead)} hint="Termasuk talangan yang belum diganti" />
         <Stat label="Talangan belum diganti" value={rp(owedTotal)} hint={owedTotal ? `Deki ${rp(owedBy('Deki'))} · Yoghi ${rp(owedBy('Yoghi'))}` : 'Tidak ada'} tone={owedTotal ? 'negative' : 'default'} />
         <Stat label="Honor kru belum dibayar" value={rp(crewUnpaid)} hint="Event yang sudah lewat" tone={crewUnpaid ? 'negative' : 'default'} />
       </StatGrid>
@@ -213,7 +216,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, 
             description="Belum dicatat bulan ini. Catat saat sudah dibayar supaya laporan akurat."
             actions={
               <Button size="sm" icon={Repeat} onClick={() => recordFixed(pendingFixed)}>
-                Catat semua ({rp(pendingFixed.reduce((s, b) => s + b.biayaPerBulan, 0))})
+                Catat semua ({rp(pendingFixed.reduce((s, b) => s + billOf(b), 0))})
               </Button>
             }
           />
@@ -222,10 +225,10 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, 
               <li key={b.id} className="flex items-center justify-between gap-4 px-5 py-3 md:px-6">
                 <div className="min-w-0">
                   <p className="truncate text-sm text-zinc-800">{b.item}</p>
-                  <p className="text-[11px] text-zinc-400">{b.tanggalRenewal || 'Bulanan'}</p>
+                  <p className="text-[11px] text-zinc-400">{b.siklusPembayaran === 'Tahunan' ? 'Tahunan · cukup dicatat sekali setahun' : b.tanggalRenewal || 'Bulanan'}</p>
                 </div>
                 <div className="flex items-center gap-3">
-                  <span className="font-mono text-xs text-zinc-900">{rp(b.biayaPerBulan)}</span>
+                  <span className="font-mono text-xs text-zinc-900">{rp(billOf(b))}</span>
                   <Button size="sm" icon={Check} onClick={() => recordFixed([b])} aria-label={`Catat ${b.item}`}>
                     Catat
                   </Button>
@@ -282,7 +285,7 @@ export const ExpensesPage: React.FC<ExpensesPageProps> = ({ expenses, projects, 
                       <p className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-zinc-400">
                         <span>{e.kategori}</span>
                         <span>·</span>
-                        <span>{e.allocationType === 'PROJECT' ? `Event ${e.projectName || ''}` : e.allocationType === 'STOCK' ? 'Stok bahan' : 'Overhead'}</span>
+                        <span>{e.allocationType === 'PROJECT' ? `Event ${e.projectName || ''}` : e.allocationType === 'STOCK' ? 'Stok & saldo WA' : e.allocationType === 'ASET' ? 'Alat' : 'Overhead'}</span>
                         {unbookedReason(e) && (
                           <Badge tone="warning" className="max-w-full !shrink !whitespace-normal">
                             {unbookedReason(e)} · dihitung overhead
@@ -468,15 +471,16 @@ const ExpenseForm: React.FC<{
         </Field>
         <Field label="Untuk" className="sm:col-span-2">
           {() => (
-            <Segmented<'PROJECT' | 'OVERHEAD' | 'STOCK'>
+            <Segmented<'PROJECT' | 'OVERHEAD' | 'STOCK' | 'ASET'>
               layoutId="exp-form-alloc"
               size="sm"
-              value={form.allocationType === 'PROJECT' || form.allocationType === 'STOCK' ? form.allocationType : 'OVERHEAD'}
+              value={form.allocationType || 'OVERHEAD'}
               onChange={v => set('allocationType', v)}
               options={[
                 { value: 'PROJECT', label: 'Event tertentu' },
                 { value: 'OVERHEAD', label: 'Overhead kantor' },
-                { value: 'STOCK', label: 'Stok bahan' }
+                { value: 'STOCK', label: 'Stok & saldo WA' },
+                { value: 'ASET', label: 'Beli alat' }
               ]}
             />
           )}

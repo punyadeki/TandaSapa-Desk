@@ -2,13 +2,15 @@ import React, { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { AnimatePresence, motion } from 'motion/react';
 import { AlertTriangle, Check, ChevronDown, Plus, RefreshCw, Trash2 } from 'lucide-react';
-import { ConsumableStockItem, CostingParams, MasterBahanDanSubs, MasterCrewRate, MasterPaket, MasterPeralatan, PaketRecipe } from '../types';
+import { ConsumableStockItem, CostingParams, MasterAddon, MasterBahanDanSubs, MasterCrewRate, MasterPaket, MasterPeralatan, PaketRecipe } from '../types';
 import { PRICELIST_2026 } from '../data/pricelist';
 import { formatCurrencyIDR } from '../utils/formatters';
-import { applyCosting, computePaketCosting, CostLine, deriveUnitCosts, recipeFor, DEFAULT_RECIPES } from '../utils/paketCosting';
+import { DEFAULT_RECIPES, deriveUnitCosts, recipeFor } from '../utils/paketCosting';
+import { CostLine, applyCosting, computePaketCosting } from '../utils/paketHpp';
 
 interface MasterPaketPageProps {
   paketList: MasterPaket[];
+  addonList: MasterAddon[];
   crewRates: MasterCrewRate[];
   peralatanList: MasterPeralatan[];
   bahanSubsList: MasterBahanDanSubs[];
@@ -20,23 +22,19 @@ interface MasterPaketPageProps {
   onRecalibrateAllProjects: () => void;
 }
 
-const HPP_KEYS: CostLine['key'][] = ['hppGajiSpv', 'hppGajiCrew', 'hppBackend', 'hppBahan', 'hppWaGateway', 'hppOps', 'hppDepresiasi'];
-// hppGajiCrew disimpan per operator, jadi dikalikan jumlah operator paket
-const storedTotal = (p: MasterPaket) =>
-  HPP_KEYS.reduce((s, k) => s + (Number(p[k]) || 0) * (k === 'hppGajiCrew' ? recipeFor(p).operatorCount : 1), 0);
-
-const LINE_TONES: Record<CostLine['key'], string> = {
-  hppGajiSpv: 'bg-zinc-900',
-  hppGajiCrew: 'bg-zinc-700',
-  hppBackend: 'bg-zinc-500',
-  hppBahan: 'bg-zinc-400',
-  hppWaGateway: 'bg-zinc-300',
-  hppOps: 'bg-stone-400',
-  hppDepresiasi: 'bg-stone-300'
+const LINE_TONES: Partial<Record<CostLine['key'], string>> = {
+  spv: 'bg-zinc-900',
+  crew: 'bg-zinc-700',
+  backend: 'bg-zinc-500',
+  bahan: 'bg-zinc-400',
+  wa: 'bg-zinc-300',
+  ops: 'bg-stone-400',
+  depresiasi: 'bg-stone-300'
 };
 
 export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
   paketList,
+  addonList,
   crewRates,
   peralatanList,
   bahanSubsList,
@@ -58,16 +56,8 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
 
   const rows = paketList.map(p => {
     const subject = editingId === p.id && draft ? draft : p;
-    return { paket: subject, costing: computePaketCosting(subject, units) };
+    return { paket: subject, costing: computePaketCosting(subject, units, addonList) };
   });
-
-  // Packages whose saved HPP (used by project calculations) no longer matches the recipe
-  const outOfSync = rows.filter(({ paket, costing }) => editingId !== paket.id && Math.abs(storedTotal(paket) - costing.totalHpp) > 1);
-
-  const applyAll = () => {
-    onUpdatePaket(paketList.map(p => applyCosting(p, computePaketCosting(p, units))));
-    setJustApplied(true);
-  };
 
   const startEdit = (p: MasterPaket) => {
     setEditingId(p.id);
@@ -75,7 +65,7 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
   };
   const saveEdit = () => {
     if (!draft) return;
-    const applied = applyCosting(draft, computePaketCosting(draft, units));
+    const applied = applyCosting(draft, computePaketCosting(draft, units, addonList));
     onUpdatePaket(paketList.map(p => (p.id === draft.id ? applied : p)));
     setEditingId(null);
     setDraft(null);
@@ -92,7 +82,7 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
       durationHours: 3,
       recipe: { ...DEFAULT_RECIPES.Standard }
     };
-    onUpdatePaket([...paketList, applyCosting(base, computePaketCosting(base, units))]);
+    onUpdatePaket([...paketList, applyCosting(base, computePaketCosting(base, units, addonList))]);
     startEdit(base);
   };
   const removePaket = (p: MasterPaket) => {
@@ -101,7 +91,10 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
     }
   };
 
-  const setParam = (key: keyof CostingParams, value: number) => onUpdateCostingParams({ ...costingParams, [key]: value });
+  const setParam = (key: keyof CostingParams, value: number) => {
+    onUpdateCostingParams({ ...costingParams, [key]: value });
+    setJustApplied(true);
+  };
   const setRecipe = (key: keyof PaketRecipe, value: PaketRecipe[keyof PaketRecipe]) =>
     draft && setDraft({ ...draft, recipe: { ...recipeFor(draft), [key]: value } });
 
@@ -123,7 +116,7 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
         <div className="grid grid-cols-2 gap-px bg-white/10 lg:grid-cols-4">
           <ParamInput label="Target event / bulan" value={costingParams.targetEventsPerMonth} suffix="event" onChange={v => setParam('targetEventsPerMonth', Math.max(1, v))} hint="Pembagi penyusutan & biaya rutin" />
           <ParamInput label="Konsumsi kru / porsi" value={costingParams.mealCostPerPortion} prefix="Rp" onChange={v => setParam('mealCostPerPortion', v)} hint="Makan kru di venue" />
-          <ParamInput label="Biaya WA / pesan" value={costingParams.waCostPerMessage} prefix="Rp" onChange={v => setParam('waCostPerMessage', v)} hint="Tarif per pesan terkirim" />
+          <ParamInput label="Biaya WA / pesan" value={costingParams.waCostPerMessage} prefix="Rp" onChange={v => setParam('waCostPerMessage', v)} hint="Tarif resmi Meta termasuk PPN" />
           <ParamRead label="Stiker thermal / pcs" value={formatCurrencyIDR(units.stickerUnit)} hint="Roll 450 stiker" to="/master/stok" />
           <ParamRead label="Kartu nama / pcs" value={formatCurrencyIDR(units.namecardUnit)} hint="Box 100 lembar" to="/master/stok" />
           <ParamRead
@@ -144,29 +137,7 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
 
       {/* Sync status */}
       <AnimatePresence initial={false}>
-        {outOfSync.length > 0 ? (
-          <motion.div
-            key="out"
-            initial={{ opacity: 0, y: -6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0 }}
-            className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 p-5 md:flex-row md:items-center md:justify-between"
-          >
-            <div className="flex items-start gap-3">
-              <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
-              <div>
-                <p className="text-sm font-semibold text-amber-950">HPP tersimpan belum sesuai hasil hitung</p>
-                <p className="mt-0.5 text-xs text-amber-800">
-                  {outOfSync.map(r => `${r.paket.namaPaket}: tersimpan ${formatCurrencyIDR(storedTotal(r.paket))} → seharusnya ${formatCurrencyIDR(r.costing.totalHpp)}`).join(' · ')}
-                </p>
-              </div>
-            </div>
-            <button onClick={applyAll} className="btn-pill shrink-0">
-              <Check className="h-3.5 w-3.5" /> Terapkan ke semua paket
-            </button>
-          </motion.div>
-        ) : (
-          justApplied &&
+        {justApplied &&
           projectsCount > 0 && (
             <motion.div
               key="applied"
@@ -175,13 +146,12 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
               exit={{ opacity: 0 }}
               className="flex flex-col gap-3 rounded-2xl border border-zinc-200 bg-white p-5 md:flex-row md:items-center md:justify-between"
             >
-              <p className="text-sm text-zinc-700">HPP paket sudah diperbarui. Project yang sudah ada masih memakai snapshot HPP lama. Kalibrasi tidak mengubah harga project yang sudah deal.</p>
+              <p className="text-sm text-zinc-700">Tarif sudah diperbarui. Project yang sudah DP masih memakai tarif saat dikunci. Kalibrasi menyamakan tarif event yang belum berlangsung; harga ke klien tidak berubah.</p>
               <button onClick={onRecalibrateAllProjects} className="btn-ghost shrink-0">
                 <RefreshCw className="h-3.5 w-3.5" /> Kalibrasi ulang {projectsCount} project
               </button>
             </motion.div>
-          )
-        )}
+          )}
       </AnimatePresence>
 
       {/* Packages */}
@@ -298,8 +268,8 @@ export const MasterPaketPage: React.FC<MasterPaketPageProps> = ({
       </div>
 
       <p className="text-xs leading-relaxed text-zinc-400">
-        Catatan: honor dasar kru dianggap mencakup {DEFAULT_RECIPES.Standard.baseShiftHours} jam; jam paket di atas itu dihitung sebagai lembur sesuai rate card. Bahan cetak dihitung dari kuota maksimal paket
-        (konservatif). Tamu di atas kuota punya HPP sendiri di add-on kuota. Overhead tetap tidak masuk HPP, tapi dipakai sebagai alokasi overhead default saat membuat project baru.
+        Catatan: honor dasar kru dianggap mencakup {DEFAULT_RECIPES.Standard.baseShiftHours} jam; jam paket di atas itu dihitung sebagai lembur sesuai rate card. Bahan cetak dan pesan WA
+        dihitung per tamu: di kartu ini memakai kuota paket, di project memakai jumlah tamunya. Pesan WA sudah termasuk balasan dan cadangan 5%. Overhead tetap tidak masuk HPP, tapi dipakai sebagai alokasi overhead default saat membuat project baru.
       </p>
     </div>
   );
@@ -392,11 +362,11 @@ const RecipeEditor: React.FC<{
               {rateSelect('Tarif operator', r.operatorRateId, v => setRecipe('operatorRateId', v))}
               {num('Stiker / tamu', r.stickersPerGuest, v => setRecipe('stickersPerGuest', v))}
               {num('Kartu nama / tamu', r.namecardsPerGuest, v => setRecipe('namecardsPerGuest', v))}
-              {num('Pesan WA / tamu', r.waMessagesPerGuest, v => setRecipe('waMessagesPerGuest', v))}
-              {num('Porsi makan / kru', r.mealsPerCrew, v => setRecipe('mealsPerCrew', v))}
+                            {num('Porsi makan / kru', r.mealsPerCrew, v => setRecipe('mealsPerCrew', v))}
               {num('Transport (Rp)', r.transport, v => setRecipe('transport', v), 10000)}
               <div className="col-span-2 flex flex-wrap gap-x-5 gap-y-2 pt-1">
                 {toggle('Termasuk backend (data & QR)', r.includeBackend, v => setRecipe('includeBackend', v))}
+                {toggle('Kirim undangan lewat WA', r.waMessagesPerGuest > 0, v => setRecipe('waMessagesPerGuest', v ? 1 : 0))}
                 {toggle('Pakai hardware Tandasapa', r.usesHardware, v => setRecipe('usesHardware', v))}
               </div>
               <label className="col-span-2 block">

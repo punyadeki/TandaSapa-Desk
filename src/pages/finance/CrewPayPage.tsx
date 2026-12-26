@@ -1,7 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ChevronDown, ImagePlus, Search, Undo2, Users, Wallet } from 'lucide-react';
-import { LogPengeluaranOps, MasterCrewRate, MasterPaket, PaidByPerson, Project } from '../../types';
+import { LogPengeluaranOps, PaidByPerson, Project } from '../../types';
 import { Badge, Card, EmptyState, Segmented, SplitBar, Stat, StatGrid } from '../../components/ui/Card';
 import { Button } from '../../components/ui/Button';
 import { Field, Input, Select, Textarea } from '../../components/ui/Field';
@@ -16,8 +16,6 @@ import { rp } from './financeShared';
 interface CrewPayPageProps {
   projects: Project[];
   expenses: LogPengeluaranOps[];
-  paketList: MasterPaket[];
-  crewRates: MasterCrewRate[];
   onUpdateProject: (id: string, patch: Partial<Project>) => void;
   onAddExpense: (expense: Omit<LogPengeluaranOps, 'id'>) => void;
   onDeleteExpense: (id: string) => void;
@@ -31,7 +29,7 @@ interface PayRequest {
   slotIds: string[];
 }
 
-export const CrewPayPage: React.FC<CrewPayPageProps> = ({ projects, expenses, paketList, crewRates, onUpdateProject, onAddExpense, onDeleteExpense }) => {
+export const CrewPayPage: React.FC<CrewPayPageProps> = ({ projects, expenses, onUpdateProject, onAddExpense, onDeleteExpense }) => {
   const { toast, confirm } = useFeedback();
   const [scope, setScope] = useState<Scope>('unpaid');
   const [query, setQuery] = useState('');
@@ -43,14 +41,14 @@ export const CrewPayPage: React.FC<CrewPayPageProps> = ({ projects, expenses, pa
       projects
         .filter(p => p.eventDate && !isCancelled(p) && !isProspect(p))
         .map(p => {
-          const slots = getCrewSlots(p, paketList, crewRates);
+          const slots = getCrewSlots(p);
           const total = slots.reduce((s, x) => s + x.total, 0);
           const paid = slots.filter(x => x.paid).reduce((s, x) => s + x.total, 0);
           return { project: p, slots, total, paid, unpaid: total - paid, past: p.eventDate <= isoToday() };
         })
         .filter(e => e.total > 0)
         .sort((a, b) => b.project.eventDate.localeCompare(a.project.eventDate)),
-    [projects, paketList, crewRates]
+    [projects]
   );
 
   const visible = events

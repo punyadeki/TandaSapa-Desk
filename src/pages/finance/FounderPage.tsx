@@ -1,54 +1,50 @@
 import React, { useMemo, useState } from 'react';
-import { LogPengeluaranOps, MonthlyOmzetDistribution, MutationRecord, Project } from '../../types';
 import { Card, CardHeader } from '../../components/ui/Card';
-import { calculateMonthlyOmzetDistributions } from '../../utils/calculator';
+import { BAGI, KeuanganData, rekapTahun } from '../../features/finance/rekap';
 import { MatrixRow, MonthMatrix, YearSwitch, rp, useYears } from './financeShared';
 
 interface FounderPageProps {
-  projects: Project[];
-  expenses: LogPengeluaranOps[];
-  mutations: MutationRecord[];
+  data: KeuanganData;
 }
 
 const FOUNDERS = [
-  { name: 'Deki', role: 'Managing Director · ops & sales', equity: 70, salaryShare: 60, salaryKey: 'gajiFounder1Deki', profitKey: 'profitShareDeki70' },
-  { name: 'Yoghi', role: 'Technical Director · backend & IT', equity: 30, salaryShare: 40, salaryKey: 'gajiFounder2Yoghi', profitKey: 'profitShareYoghi30' }
+  { name: 'Deki', role: 'Managing Director · ops & sales', equity: 70, salaryShare: 60 },
+  { name: 'Yoghi', role: 'Technical Director · backend & IT', equity: 30, salaryShare: 40 }
 ] as const;
 
-export const FounderPage: React.FC<FounderPageProps> = ({ projects, expenses, mutations }) => {
-  const years = useYears(projects);
+export const FounderPage: React.FC<FounderPageProps> = ({ data }) => {
+  const years = useYears(data.projects);
   const [year, setYear] = useState(new Date().getFullYear());
-  const d: MonthlyOmzetDistribution[] = useMemo(() => calculateMonthlyOmzetDistributions(year, projects, expenses, mutations), [year, projects, expenses, mutations]);
-  const col = (k: keyof MonthlyOmzetDistribution) => d.map(x => Number(x[k]) || 0);
-  const sum = (k: keyof MonthlyOmzetDistribution) => col(k).reduce((s, v) => s + v, 0);
+  const d = useMemo(() => rekapTahun(year, data), [year, data]);
+  const bagian = (pct: number) => d.map(r => Math.round(r.dibagi * pct));
+  const sum = (values: number[]) => values.reduce((s, v) => s + v, 0);
   const currentMonth = year === new Date().getFullYear() ? new Date().getMonth() : undefined;
+  const salaryOf = (f: (typeof FOUNDERS)[number]) => bagian((BAGI.gaji * f.salaryShare) / 100);
+  const profitOf = (f: (typeof FOUNDERS)[number]) => bagian((BAGI.laba * f.equity) / 100);
 
   const rows: MatrixRow[] = [
-    { section: true, label: 'Gaji bulanan · 30% kas masuk', values: [] },
-    { label: 'Budget gaji', values: col('targetGajiFounder30'), tone: 'muted' },
-    { label: 'Deki · 60%', values: col('gajiFounder1Deki') },
-    { label: 'Yoghi · 40%', values: col('gajiFounder2Yoghi') },
-    { section: true, label: 'Bagi hasil · 20% kas masuk (dibagi akhir tahun)', values: [] },
-    { label: 'Laba ditahan', values: col('targetLabaDitahan20'), tone: 'muted' },
-    { label: 'Bagian Deki · 70%', values: col('profitShareDeki70') },
-    { label: 'Bagian Yoghi · 30%', values: col('profitShareYoghi30') },
+    { section: true, label: 'Gaji · 30% dari sisa', values: [] },
+    { label: 'Budget gaji', values: bagian(BAGI.gaji), tone: 'muted' },
+    ...FOUNDERS.map(f => ({ label: `${f.name} · ${f.salaryShare}%`, values: salaryOf(f) })),
+    { section: true, label: 'Bagi hasil · 20% dari sisa (dibagi akhir tahun)', values: [] },
+    { label: 'Laba ditahan', values: bagian(BAGI.laba), tone: 'muted' },
+    ...FOUNDERS.map(f => ({ label: `Bagian ${f.name} · ${f.equity}%`, values: profitOf(f) })),
     { section: true, label: 'Take home pay', values: [] },
-    { label: 'Deki', values: d.map(x => x.gajiFounder1Deki + x.profitShareDeki70), tone: 'strong' },
-    { label: 'Yoghi', values: d.map(x => x.gajiFounder2Yoghi + x.profitShareYoghi30), tone: 'strong' }
+    ...FOUNDERS.map((f): MatrixRow => ({ label: f.name, values: salaryOf(f).map((v, i) => v + profitOf(f)[i]), tone: 'strong' }))
   ];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <YearSwitch years={years} value={year} onChange={setYear} layoutId="founder-year" />
-        <p className="text-xs text-zinc-400">Gaji diambil bulanan; bagi hasil laba ditahan dicairkan di akhir tahun.</p>
+        <p className="text-xs text-zinc-400">Dihitung dari sisa setelah semua biaya, dari acara yang sudah selesai dan lunas. Laba ditahan dicairkan akhir tahun.</p>
       </div>
 
       <div className="grid gap-4 md:grid-cols-2">
         {FOUNDERS.map(f => {
-          const salary = sum(f.salaryKey);
-          const profit = sum(f.profitKey);
-          const omzetShare = (f.salaryShare * 30 + f.equity * 20) / 100;
+          const salary = sum(salaryOf(f));
+          const profit = sum(profitOf(f));
+          const sisaShare = (f.salaryShare * 30 + f.equity * 20) / 100;
           return (
             <Card key={f.name} className="overflow-hidden">
               <div className="flex items-start justify-between gap-4 p-6">
@@ -72,7 +68,7 @@ export const FounderPage: React.FC<FounderPageProps> = ({ projects, expenses, mu
                   <dd className="font-serif text-2xl text-zinc-900">{rp(salary + profit)}</dd>
                 </div>
               </dl>
-              <p className="px-6 pb-4 pt-2 text-[11px] text-zinc-400">Setara {omzetShare}% dari total kas masuk.</p>
+              <p className="px-6 pb-4 pt-2 text-[11px] text-zinc-400">Setara {sisaShare}% dari sisa setelah semua biaya.</p>
             </Card>
           );
         })}

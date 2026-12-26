@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight, ArrowRightLeft, ArrowUpRight, Landmark, Pencil, Plus, Search, Trash2 } from 'lucide-react';
-import { LogPengeluaranOps, MutationRecord, PayrollRecord, Project } from '../../types';
+import { MutationRecord, Project } from '../../types';
 import { Badge, Card, CardHeader, EmptyState, Segmented } from '../../components/ui/Card';
 import { Button, IconButton } from '../../components/ui/Button';
 import { Field, Input, MoneyInput, Select } from '../../components/ui/Field';
@@ -9,6 +9,7 @@ import { Modal } from '../../components/ui/Modal';
 import { useFeedback } from '../../components/ui/Feedback';
 import { formatDateShort, isCancelled, isoToday, relativeDay } from '../../utils/status';
 import { ESCROW_DAYS, heldClientFunds } from '../../features/finance/funds';
+import { Account, KeuanganData, accountBalances, buildLedger } from '../../features/finance/rekap';
 import { rp, rpSigned } from './financeShared';
 
 export interface MutationPrefill {
@@ -21,11 +22,7 @@ export interface MutationPrefill {
 }
 
 interface AccountsPageProps {
-  projects: Project[];
-  expenses: LogPengeluaranOps[];
-  payrolls: PayrollRecord[];
-  mutations: MutationRecord[];
-  pettyCashFloat: number;
+  data: KeuanganData;
   prefill: MutationPrefill | null;
   onPrefillConsumed: () => void;
   onAddMutation: (m: MutationRecord) => void;
@@ -33,7 +30,6 @@ interface AccountsPageProps {
   onSetPettyCashFloat: (amount: number) => void;
 }
 
-type Account = 'ESCROW' | 'OPERASIONAL' | 'LABA' | 'PETTY CASH';
 const ACCOUNTS: { key: Account; label: string; note: string }[] = [
   { key: 'ESCROW', label: 'Escrow', note: 'DP acara yang masih jauh' },
   { key: 'OPERASIONAL', label: 'Operasional', note: 'Pembayaran klien & biaya harian' },
@@ -52,17 +48,14 @@ const sourceOf = (m: MutationRecord): { to: string; label: string; meta: string 
 const KINDS = ['Transfer internal', 'Amankan DP ke escrow', 'Cairkan escrow', 'Tarik laba', 'Gaji founder', 'Isi petty cash', 'Modal awal', 'Lain-lain'];
 
 export const AccountsPage: React.FC<AccountsPageProps> = ({
-  projects,
-  expenses,
-  payrolls,
-  mutations,
-  pettyCashFloat,
+  data,
   prefill,
   onPrefillConsumed,
   onAddMutation,
   onDeleteMutation,
   onSetPettyCashFloat
 }) => {
+  const { projects, mutations, pettyCashFloat } = data;
   const { toast, confirm } = useFeedback();
   const [filter, setFilter] = useState<Account | 'ALL'>('ALL');
   const [query, setQuery] = useState('');
@@ -76,51 +69,8 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
     }
   }, [prefill]);
 
-  /** Ledger = manual transfers + movements implied by client payments, paid expenses and legacy payroll */
-  const ledger = useMemo(() => {
-    const rows: MutationRecord[] = [...mutations];
-    projects.forEach(p => {
-      (
-        [
-          ['dp', 'DP', p.dpAmount, p.dpDate],
-          ['p1', 'Pelunasan', p.pelunasan1Amount, p.pelunasan1Date],
-          ['pf', 'Pelunasan akhir', p.pelunasanFinalAmount, p.pelunasanFinalDate]
-        ] as const
-      ).forEach(([key, label, amount, date]) => {
-        if ((amount || 0) > 0)
-          rows.push({ id: `auto-${key}-${p.id}`, tanggal: date || p.dealDate || p.eventDate, dariRekening: 'KLIEN', keRekening: 'OPERASIONAL', nominal: amount || 0, kategori: 'Pembayaran klien', keterangan: `${label} · ${p.client}`, isAuto: true, projectId: p.id });
-      });
-    });
-    expenses
-      .filter(e => e.status === 'Lunas')
-      .forEach(e =>
-        rows.push({
-          id: `auto-exp-${e.id}`,
-          tanggal: e.tanggal,
-          dariRekening: e.dibayarOleh === 'Petty Cash' || e.dibayarOleh === 'Tim Lapangan' ? 'PETTY CASH' : 'OPERASIONAL',
-          keRekening: 'PENGELUARAN OPS',
-          nominal: e.nominal,
-          kategori: 'Pengeluaran',
-          keterangan: e.deskripsi,
-          isAuto: true
-        })
-      );
-    payrolls
-      .filter(p => p.status === 'Paid')
-      .forEach(p =>
-        rows.push({ id: `auto-pay-${p.id}`, tanggal: p.paymentDate || `${p.year}-${String(p.month).padStart(2, '0')}-28`, dariRekening: 'OPERASIONAL', keRekening: 'TIM INTERNAL', nominal: p.totalPayout, kategori: 'Gaji founder', keterangan: `Gaji ${p.personName}`, isAuto: true })
-      );
-    return rows.sort((a, b) => (b.tanggal || '').localeCompare(a.tanggal || ''));
-  }, [mutations, projects, expenses, payrolls]);
-
-  const balances = useMemo(() => {
-    const b: Record<Account, number> = { ESCROW: 0, OPERASIONAL: 0, LABA: 0, 'PETTY CASH': pettyCashFloat };
-    ledger.forEach(m => {
-      if (m.dariRekening in b) b[m.dariRekening as Account] -= m.nominal;
-      if (m.keRekening in b) b[m.keRekening as Account] += m.nominal;
-    });
-    return b;
-  }, [ledger, pettyCashFloat]);
+  const ledger = useMemo(() => buildLedger(data), [data]);
+  const balances = useMemo(() => accountBalances(ledger, pettyCashFloat), [ledger, pettyCashFloat]);
 
   const held = useMemo(() => heldClientFunds(projects, mutations), [projects, mutations]);
   const actions = held.filter(h => h.action);

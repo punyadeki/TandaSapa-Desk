@@ -23,3 +23,10 @@ export const PRICELIST_2026 = {
   rsvpStandaloneWebPerGuest: 8_000,
   rsvpStandaloneMinGuests: 75
 } as const;
+
+/**
+ * Rata-rata pesan WhatsApp berbayar per tamu, sudah termasuk balasan (respons 85%) dan cadangan 5%.
+ * Tarif per pesannya diisi di Master Paket → Biaya WA / pesan.
+ */
+export const PESAN_WA = { tanpa: 0, undangan: 1.26, rsvpWebsite: 2.63, rsvpWhatsapp: 4.98, rsvpMandiri: 5.71 } as const;
+export type LayananWa = keyof typeof PESAN_WA;

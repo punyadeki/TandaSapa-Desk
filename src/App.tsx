@@ -24,7 +24,9 @@ import {
   CostingParams,
   CalendarSettings
 } from './types';
-import { DEFAULT_COSTING_PARAMS, deriveUnitCosts } from './utils/paketCosting';
+import { DEFAULT_COSTING_PARAMS } from './utils/paketCosting';
+import { overheadPerEvent, setMaster } from './utils/hpp';
+import type { KeuanganData } from './features/finance/rekap';
 import { INITIAL_INVOICE_SETTINGS,
   INITIAL_PAYROLLS, 
   MASTER_PAKET_DATA,
@@ -104,7 +106,7 @@ import {
   signOutAuth,
   subscribeToAuth
 } from './services/firebase';
-import { isoToday } from './utils/status';
+import { isCancelled, isProspect, isoToday } from './utils/status';
 import { EXPENSE_READ_PERMISSIONS, LEDGER_READ_PERMISSIONS, permissionsForRole } from './utils/permissions';
 
 const STORAGE_KEY_PROJECTS = 'tandasapa_tracker_projects_unified_v9';
@@ -423,6 +425,16 @@ export default function App() {
     }
     return INITIAL_CONSUMABLE_STOCKS;
   });
+
+  // Dipasang saat render, supaya semua hitungan di bawah selalu memakai Master Data terbaru
+  useMemo(
+    () => setMaster({ paketList, addonList, crewRates, peralatanList, bahanSubsList, consumableStocks, costingParams }),
+    [paketList, addonList, crewRates, peralatanList, bahanSubsList, consumableStocks, costingParams]
+  );
+  const keuangan = useMemo<KeuanganData>(
+    () => ({ projects, expenses, mutations: manualMutations, payrolls, pettyCashFloat: pettyCash }),
+    [projects, expenses, manualMutations, payrolls, pettyCash]
+  );
 
   // Active View State
   const [invoiceSettings, setInvoiceSettings] = useState<InvoiceSettings>(() => {
@@ -772,18 +784,12 @@ export default function App() {
     saveMasterSectionToCloud('costing', [updated]).catch(cloudFailed('menyimpan parameter biaya'));
   };
 
-  // Monthly fixed costs spread over the target number of events — the default overhead for new projects
-  const overheadPerEvent = useMemo(
-    () => deriveUnitCosts({ crewRates, peralatanList, bahanSubsList, consumableStocks, params: costingParams }).overheadPerEvent,
-    [crewRates, peralatanList, bahanSubsList, consumableStocks, costingParams]
-  );
-
   const handleRecalibrateAllProjects = async () => {
     try {
       setCloudSyncStatus('syncing');
       const updatedProjects = projects.map(p =>
-        // Harga yang sudah di-DP, selesai atau batal tetap seperti kesepakatan; hanya HPP yang diperbarui
-        syncProjectToPackageCurrent(p, paketList, crewRates, addonList, Number(p.dpAmount || 0) > 0 || (!['Follow Up', 'Pitching', 'Draft'].includes(p.dealStatus)))
+        // Event yang sudah lewat tidak diubah; harga yang sudah disepakati klien tetap, hanya tarif biayanya yang diperbarui
+p.eventDate && p.eventDate < isoToday() ? p : syncProjectToPackageCurrent(p, Number(p.dpAmount || 0) > 0 || !isProspect(p))
       );
       setProjects(updatedProjects);
       localStorage.setItem(STORAGE_KEY_PROJECTS, JSON.stringify(updatedProjects));
@@ -791,7 +797,7 @@ export default function App() {
       setCloudSyncStatus('synced');
       const now = new Date();
       setLastSyncedTime(now.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' }));
-      toast(`${updatedProjects.length} project dikalibrasi ulang ke HPP master terbaru`);
+      toast('Tarif event yang belum berlangsung disamakan dengan Master Data');
     } catch (err: any) {
       console.error('Recalibrate error:', err);
       setCloudSyncStatus('error');
@@ -849,11 +855,10 @@ export default function App() {
     }
   }, [projects, expenses, payrolls, peralatanList, paketList, addonList, crewRates, crewDirectory, bahanSubsList, consumableStocks, invoiceSettings, users, roles, costingParams]);
 
-  // Totals depend on the master data, which can arrive after the projects (runs after the cache effect above,
-  // because the formulas read that cache)
+  // Totals depend on the master data, which can arrive after the projects
   useEffect(() => {
     setProjects(prev => prev.map(healProjectData));
-  }, [paketList, crewRates, addonList]);
+  }, [paketList, addonList, crewRates, peralatanList, bahanSubsList, consumableStocks, costingParams]);
 
   // Audit Logger: appends to the shared trail in Firestore (the rules stamp the real account & server time).
   // `actor` overrides the current user for entries written before state catches up (login).
@@ -1079,6 +1084,8 @@ export default function App() {
             }
           }
           const merged = { ...p, ...safeUpdates, ...extra, updatedAt: new Date().toISOString() };
+          // Tanggal batal menentukan bulan pengakuan DP yang hangus
+          merged.cancelledDate = isCancelled(merged) ? merged.cancelledDate || isoToday() : undefined;
           const calculated = calculateProjectMetrics(merged);
           const full = { ...merged, ...calculated } as Project;
           fullUpdatedProject = full;
@@ -1178,7 +1185,7 @@ export default function App() {
       sopHPlus1LaporanTerkirim: 'Pending',
       picTandaSapa: 'Deki',
       picScans: ['-'],
-      overheadAllocation: overheadPerEvent,
+      overheadAllocation: overheadPerEvent(),
       totalProductionCost: 1500000,
       updatedAt: new Date().toISOString()
     };
@@ -1268,6 +1275,9 @@ export default function App() {
     expensesRef.current = expensesRef.current.map(e => {
       if (e.id !== targetId) return e;
       updatedExp = { ...e, ...safeUpdates };
+      // Kas keluar pada hari talangan diganti, bukan pada tanggal belanjanya
+      if (updatedExp.status !== 'Lunas') updatedExp.tanggalDiganti = undefined;
+      else if (e.status === 'Talangan - Belum Diganti') updatedExp.tanggalDiganti = isoToday();
       return updatedExp;
     });
     setExpenses(expensesRef.current);
@@ -1583,9 +1593,7 @@ export default function App() {
               path="/"
               element={(
                 <OverviewPage
-                  projects={projects}
-                  expenses={expenses}
-                  mutations={manualMutations}
+                  data={keuangan}
                   currentUser={currentUser}
                   permissions={currentUserPermissions}
                   onNewProject={() => openProject(null)}
@@ -1628,14 +1636,14 @@ export default function App() {
             ))}
 
             <Route path="/keuangan" element={<Navigate to="/keuangan/laporan" replace />} />
-            <Route path="/keuangan/laporan" element={guard('view_financial_reports', <ReportPage projects={projects} expenses={expenses} />)} />
+            <Route path="/keuangan/laporan" element={guard('view_financial_reports', <ReportPage data={keuangan} />)} />
             <Route
               path="/keuangan/alokasi"
-              element={guard('view_financial_reports', <AllocationPage projects={projects} expenses={expenses} mutations={manualMutations} />)}
+              element={guard('view_financial_reports', <AllocationPage data={keuangan} />)}
             />
             <Route
               path="/keuangan/founder"
-              element={guard('view_financial_reports', <FounderPage projects={projects} expenses={expenses} mutations={manualMutations} />)}
+              element={guard('view_financial_reports', <FounderPage data={keuangan} />)}
             />
             <Route path="/keuangan/founder/*" element={<Navigate to="/keuangan/founder" replace />} />
             <Route
@@ -1646,8 +1654,6 @@ export default function App() {
                   expenses={expenses}
                   projects={projects}
                   fixedCosts={bahanSubsList}
-                  paketList={paketList}
-                  crewRates={crewRates}
                   onAdd={handleAddExpense}
                   onUpdate={(id, patch) => handleUpdateExpense(id, patch)}
                   onDelete={handleDeleteExpense}
@@ -1661,8 +1667,6 @@ export default function App() {
                 <CrewPayPage
                   projects={projects}
                   expenses={expenses}
-                  paketList={paketList}
-                  crewRates={crewRates}
                   onUpdateProject={handleUpdateProject}
                   onAddExpense={handleAddExpense}
                   onDeleteExpense={handleDeleteExpense}
@@ -1674,11 +1678,7 @@ export default function App() {
               element={guard(
                 'view_cashflow_escrow',
                 <AccountsPage
-                  projects={projects}
-                  expenses={expenses}
-                  payrolls={payrolls}
-                  mutations={manualMutations}
-                  pettyCashFloat={pettyCash}
+                  data={keuangan}
                   prefill={mutasiPrefill}
                   onPrefillConsumed={() => setMutasiPrefill(null)}
                   onAddMutation={handleAddMutation}
@@ -1693,8 +1693,8 @@ export default function App() {
               element={guard(
                 'view_feasibility',
                 <FeasibilityPage
-                  projects={projects}
-                  expenses={expenses}
+                  data={keuangan}
+                  addonList={addonList}
                   equipment={peralatanList}
                   fixedCosts={bahanSubsList}
                   paketList={paketList}
@@ -1712,6 +1712,7 @@ export default function App() {
                 'view_master_data',
                 <MasterPaketPage
                   paketList={paketList}
+                  addonList={addonList}
                   crewRates={crewRates}
                   peralatanList={peralatanList}
                   bahanSubsList={bahanSubsList}
@@ -1828,7 +1829,7 @@ export default function App() {
             crewRates={crewRates}
             crewDirectory={crewDirectory}
             knownOrganizers={knownOrganizers}
-            defaultOverheadAllocation={overheadPerEvent}
+            defaultOverheadAllocation={overheadPerEvent()}
             canDelete={can('delete_row')}
             onClose={closeProject}
             onSave={handleSaveModalProject}

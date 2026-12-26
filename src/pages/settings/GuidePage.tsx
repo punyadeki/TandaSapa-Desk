@@ -29,8 +29,8 @@ const MONEY_FLOW: { title: string; body: React.ReactNode; link?: { to: string; l
     link: { to: '/keuangan/honor-kru', label: 'Honor kru' }
   },
   {
-    title: 'Akhir bulan: bagi kas masuk 50 / 30 / 20',
-    body: 'Lihat menu Alokasi kas. Catat transfer gaji founder (operasional → tim internal, jenis “Gaji founder”) dan laba ditahan (operasional → laba) sebagai mutasi.',
+    title: 'Setelah acara selesai & lunas: bagi sisanya 50 / 30 / 20',
+    body: 'Yang dibagi adalah sisa setelah HPP dan overhead, bukan kas masuk. Lihat menu Alokasi kas. Catat transfer gaji founder (operasional → tim internal, jenis “Gaji founder”) dan laba ditahan (operasional → laba) sebagai mutasi.',
     link: { to: '/keuangan/alokasi', label: 'Alokasi kas' }
   }
 ];
@@ -73,7 +73,7 @@ export const GuidePage: React.FC = () => (
         <p className="mt-1 text-sm font-light text-white/60">Setiap transfer & belanja masuk ke Pengeluaran atau Mutasi rekening — laporan hanya seakurat catatannya.</p>
       </div>
       <div className="mt-8">
-        <p className="eyebrow mb-3">Pembagian kas masuk</p>
+        <p className="eyebrow mb-3">Pembagian sisa setelah semua biaya</p>
         <AllocationBar />
       </div>
     </Card>

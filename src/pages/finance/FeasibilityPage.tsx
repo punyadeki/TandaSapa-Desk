@@ -1,16 +1,16 @@
 import React, { useMemo, useState } from 'react';
 import { CheckCircle2, TriangleAlert } from 'lucide-react';
-import { ConsumableStockItem, CostingParams, LogPengeluaranOps, MasterBahanDanSubs, MasterCrewRate, MasterPaket, MasterPeralatan, Project } from '../../types';
+import { ConsumableStockItem, CostingParams, MasterAddon, MasterBahanDanSubs, MasterCrewRate, MasterPaket, MasterPeralatan } from '../../types';
 import { Card, CardHeader, Stat, StatGrid } from '../../components/ui/Card';
 import { Column, DataTable, Num } from '../../components/ui/DataTable';
-import { calculateMonthlyFinancialReports } from '../../utils/calculator';
-import { computePaketCosting, deriveUnitCosts } from '../../utils/paketCosting';
-import { isCancelled, isProspect } from '../../utils/status';
+import { KeuanganData, isBooked, rekapTahun } from '../../features/finance/rekap';
+import { deriveUnitCosts } from '../../utils/paketCosting';
+import { computePaketCosting } from '../../utils/paketHpp';
 import { YearSwitch, rp, rpSigned, useYears } from './financeShared';
 
 interface FeasibilityPageProps {
-  projects: Project[];
-  expenses: LogPengeluaranOps[];
+  data: KeuanganData;
+  addonList: MasterAddon[];
   equipment: MasterPeralatan[];
   fixedCosts: MasterBahanDanSubs[];
   paketList: MasterPaket[];
@@ -19,19 +19,20 @@ interface FeasibilityPageProps {
   costingParams: CostingParams;
 }
 
-export const FeasibilityPage: React.FC<FeasibilityPageProps> = ({ projects, expenses, equipment, fixedCosts, paketList, crewRates, consumableStocks, costingParams }) => {
+export const FeasibilityPage: React.FC<FeasibilityPageProps> = ({ data, addonList, equipment, fixedCosts, paketList, crewRates, consumableStocks, costingParams }) => {
+  const { projects } = data;
   const years = useYears(projects);
   const [year, setYear] = useState(new Date().getFullYear());
   const units = useMemo(() => deriveUnitCosts({ crewRates, peralatanList: equipment, bahanSubsList: fixedCosts, consumableStocks, params: costingParams }), [crewRates, equipment, fixedCosts, consumableStocks, costingParams]);
 
-  const report = useMemo(() => calculateMonthlyFinancialReports(year, projects, expenses), [year, projects, expenses]);
-  const revenue = report.reduce((s, r) => s + r.totalNilaiKontrakAkrual, 0);
-  const hpp = report.reduce((s, r) => s + r.hppProyek, 0);
-  const overhead = report.reduce((s, r) => s + r.opsExpenses, 0);
+  const report = useMemo(() => rekapTahun(year, data), [year, data]);
+  const revenue = report.reduce((s, r) => s + r.nilaiEvent + r.dpHangus, 0);
+  const hpp = report.reduce((s, r) => s + r.hpp + r.lebihBiaya, 0);
+  const overhead = report.reduce((s, r) => s + r.overhead, 0);
   const profit = revenue - hpp - overhead;
   const rc = hpp + overhead > 0 ? revenue / (hpp + overhead) : 0;
 
-  const events = projects.filter(p => p.eventYear === year && p.eventDate && !isCancelled(p) && !isProspect(p));
+  const events = projects.filter(p => p.eventYear === year && p.eventDate && isBooked(p));
   const avgContribution = events.length ? events.reduce((s, p) => s + ((p.totalFinal || 0) - (p.totalProductionCost || 0)), 0) / events.length : 0;
   const now = new Date();
   const monthsElapsed = year < now.getFullYear() ? 12 : year === now.getFullYear() ? now.getMonth() + 1 : 0;
@@ -40,12 +41,13 @@ export const FeasibilityPage: React.FC<FeasibilityPageProps> = ({ projects, expe
   // Break-even: monthly fixed costs (office overhead) ÷ average contribution of one event
   const breakEven = avgContribution > 0 ? units.fixedCostPerMonth / avgContribution : 0;
   const investment = equipment.reduce((s, e) => s + (Number(e.total) || 0), 0);
-  const monthlyProfit = monthsElapsed ? profit / monthsElapsed : 0;
+  // Hanya bulan yang sudah berjalan; event yang baru dipesan belum menghasilkan apa-apa
+  const monthlyProfit = monthsElapsed ? report.slice(0, monthsElapsed).reduce((s, r) => s + r.laba, 0) / monthsElapsed : 0;
   const payback = monthlyProfit > 0 ? investment / monthlyProfit : null;
   const feasible = rc > 1 && profit > 0;
 
   const packages = paketList.map(p => {
-    const c = computePaketCosting(p, units);
+    const c = computePaketCosting(p, units, addonList);
     const used = events.filter(e => e.packageName === p.namaPaket);
     return { paket: p, costing: c, count: used.length, revenue: used.reduce((s, e) => s + (e.totalFinal || 0), 0) };
   });

@@ -10,14 +10,11 @@ import { Field, Input, MoneyInput, NumberInput, Select, Switch, Textarea } from 
 import { useFeedback } from '../../components/ui/Feedback';
 import {
   calculateProjectMetrics,
-  createProjectHppSnapshot,
-  getProjectHPPBreakdown,
-  syncProductionMetrics,
   quotaAddon,
   requiredExtraDevices,
-  syncProjectToPackageCurrent,
-  unlockProjectHppSnapshot
+  syncProjectToPackageCurrent
 } from '../../utils/calculator';
+import { hppLines as linesOf, hppTotal as totalOf, isPremiumPackage, lockRates } from '../../utils/hpp';
 import { getCalendarSettings, getPackageDurationHours, openCalendarForDeletion, openGoogleCalendar, downloadSingleIcs, parseProjectEventTimes } from '../../utils/calendarSync';
 import { useCalendarSync } from '../../features/calendar/useCalendarSync';
 import { formatCurrencyIDR } from '../../utils/formatters';
@@ -106,8 +103,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
     rsvpWeb: addonPrice('a11', PRICELIST_2026.rsvpStandaloneWebPerGuest)
   };
 
-  // Always compute against the live master data (not the localStorage cache, which can lag a Firestore update)
-  const calc = (p: Partial<Project>) => calculateProjectMetrics(p, paketList, crewRates, addonList);
+  const calc = calculateProjectMetrics;
 
   const isNew = !project;
   const dpWasPaid = !isNew && Number(project?.dpAmount || 0) > 0;
@@ -197,7 +193,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
 
   const paket = paketList.find(p => p.namaPaket === form.packageName);
   const mode = modeOf(form);
-  const isPremium = form.packageName === 'Premium' || form.packageName === 'VIP Platinum' || form.packageName === 'Exclusive';
+  const isPremium = isPremiumPackage(form.packageName);
   const rsvpOn = Boolean(form.upgradeRsvpManagement) || Number(form.upgradeRsvpPrice) > 0;
   const quotaRate = isPremium || rsvpOn ? rates.quotaPremium : rates.quotaStandard;
   const baseOperators = paket ? Math.max(1, recipeFor(paket).operatorCount) : 1;
@@ -273,8 +269,8 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
   const nudge =
     mode === 'guestbook' && premiumPkg && (form.packageName === 'Standard' || form.packageName === 'Basic') && coreTotal >= premiumPkg.harga * 0.88 ? premiumPkg : null;
 
-  const hppLines = useMemo(() => (form.packageName ? getProjectHPPBreakdown(form, paketList, crewRates, addonList) : []), [form, paketList, crewRates, addonList]);
-  const hppTotal = form.isManualHPP ? Number(form.totalProductionCost || 0) : syncProductionMetrics(form, paketList, crewRates, addonList);
+  const hppLines = useMemo(() => linesOf(form), [form, paketList, crewRates, addonList]);
+  const hppTotal = totalOf(form);
   const snapshotLocked = Boolean(form.hppSnapshot?.isLocked);
 
   const duration = getPackageDurationHours(form.packageName);
@@ -325,7 +321,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
     let data: Partial<Project> = { ...form };
     // A received DP (or a finished event) freezes the cost basis so later master-data changes don't rewrite history
     if ((Number(data.dpAmount || 0) > 0 || data.dealStatus === 'Completed') && !data.hppSnapshot?.isLocked) {
-      data.hppSnapshot = createProjectHppSnapshot(data, data.picTandaSapa || 'Admin', 'Terkunci otomatis saat DP diterima', paketList, crewRates, addonList);
+      data.hppSnapshot = lockRates(data, data.picTandaSapa || 'Admin', 'Terkunci otomatis saat DP diterima');
     }
     data = { ...data, ...calc(data), lead: data.picTandaSapa };
 
@@ -597,6 +593,17 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
                     />
                   )}
 
+                  {(isPremium || rsvpOn) && (
+                    <Field label="Jalur RSVP" hint="Menentukan perkiraan biaya pesan WhatsApp di HPP; harga ke klien tidak berubah">
+                      {id => (
+                        <Select id={id} value={form.rsvpType === 'WA' ? 'WA' : 'Website'} onChange={e => update({ rsvpType: e.target.value })}>
+                          <option value="Website">Tamu mengisi di website</option>
+                          <option value="WA">Tamu menjawab di WhatsApp (pesan lebih banyak)</option>
+                        </Select>
+                      )}
+                    </Field>
+                  )}
+
                   <div className="grid gap-4 md:grid-cols-3">
                     <Field
                       label="Extra device set"
@@ -794,7 +801,7 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
               accent="& laba"
               aside={
                 <Badge tone={snapshotLocked ? 'dark' : 'outline'}>
-                  {snapshotLocked ? `HPP terkunci ${form.hppSnapshot?.lockedAt ? new Date(form.hppSnapshot.lockedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : ''}` : 'HPP mengikuti master'}
+                  {snapshotLocked ? `Tarif terkunci ${form.hppSnapshot?.lockedAt ? new Date(form.hppSnapshot.lockedAt).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' }) : ''}` : 'HPP mengikuti master'}
                 </Badge>
               }
             >
@@ -812,12 +819,12 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
               </ul>
               <div className="mt-4 flex flex-wrap gap-2">
                 {snapshotLocked ? (
-                  <Button size="sm" icon={LockOpen} onClick={() => setForm(f => ({ ...unlockProjectHppSnapshot(f), ...calc(unlockProjectHppSnapshot(f)) }))}>
-                    Buka kunci HPP
+                  <Button size="sm" icon={LockOpen} onClick={() => update({ hppSnapshot: form.hppSnapshot && { ...form.hppSnapshot, isLocked: false } })}>
+                    Buka kunci tarif
                   </Button>
                 ) : (
-                  <Button size="sm" icon={Lock} onClick={() => setForm(f => ({ ...f, hppSnapshot: createProjectHppSnapshot(f, f.picTandaSapa || 'Admin', 'Dikunci manual', paketList, crewRates, addonList), isManualHPP: false }))}>
-                    Kunci HPP sekarang
+                  <Button size="sm" icon={Lock} onClick={() => update({ hppSnapshot: lockRates(form, form.picTandaSapa || 'Admin', 'Dikunci manual'), isManualHPP: false })}>
+                    Kunci tarif sekarang
                   </Button>
                 )}
                 <Button
@@ -825,9 +832,9 @@ export const ProjectEditor: React.FC<ProjectEditorProps> = ({
                   icon={RefreshCw}
                   onClick={async () => {
                     const ok = await confirm({ title: 'Sinkronkan ke paket terkini?', message: priceLocked
-                        ? 'HPP disesuaikan dengan Master Paket saat ini, lalu dikunci. Harga ke klien tidak berubah karena DP sudah masuk.'
+                        ? 'Tarif biaya dan overhead disesuaikan dengan Master Data saat ini, lalu dikunci. Harga ke klien tidak berubah karena DP sudah masuk.'
                         : 'Harga paket, kuota dan HPP disesuaikan dengan Master Paket saat ini, lalu dikunci.' });
-                    if (ok) setForm(f => syncProjectToPackageCurrent(f as Project, paketList, crewRates, addonList, priceLocked));
+                    if (ok) setForm(f => syncProjectToPackageCurrent(f as Project, priceLocked));
                   }}
                 >
                   Sinkronkan ke master

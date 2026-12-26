@@ -2,18 +2,16 @@ import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'motion/react';
 import { ArrowUpRight, MapPin, Users, Wallet, HandCoins, ShieldCheck, ClipboardList, Sparkles } from 'lucide-react';
-import { AppFeature, AppUser, LogPengeluaranOps, MutationRecord, Project } from '../types';
+import { AppFeature, AppUser, Project } from '../types';
 import { formatCurrencyIDR } from '../utils/formatters';
-import { calculateMonthlyFinancialReports, calculateMonthlyOmzetDistributions } from '../utils/calculator';
 import { PROSPECT_DEALS, SOP_STEPS, dealLabel, formatDateShort, isCancelled, isProspect, parseDate, relativeDay, todayLocal } from '../utils/status';
-import { ESCROW_DAYS, allocationShortfall, heldClientFunds } from '../features/finance/funds';
+import { ESCROW_DAYS, heldClientFunds } from '../features/finance/funds';
+import { KeuanganData, belumDibagi, rekapTahun } from '../features/finance/rekap';
 import { InfoTip } from '../components/ui/InfoTip';
 import type { MutationPrefill } from './finance/AccountsPage';
 
 interface OverviewPageProps {
-  projects: Project[];
-  expenses: LogPengeluaranOps[];
-  mutations: MutationRecord[];
+  data: KeuanganData;
   currentUser: AppUser;
   permissions: AppFeature[];
   onNewProject: () => void;
@@ -30,7 +28,8 @@ const RECENT_DAYS = 7;
 const container = { hidden: {}, show: { transition: { staggerChildren: 0.06 } } };
 const item = { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0, transition: { duration: 0.4, ease: [0.22, 1, 0.36, 1] as const } } };
 
-export const OverviewPage: React.FC<OverviewPageProps> = ({ projects, expenses, mutations, currentUser, permissions, onNewProject, onRecordTransfer }) => {
+export const OverviewPage: React.FC<OverviewPageProps> = ({ data, currentUser, permissions, onNewProject, onRecordTransfer }) => {
+  const { projects, mutations } = data;
   const today = useMemo(() => todayLocal(), []);
   const canFinance = permissions.includes('view_financial_reports');
 
@@ -84,18 +83,12 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ projects, expenses, 
   );
 
   const escrowMoves = useMemo(() => heldClientFunds(projects, mutations).filter(h => h.action), [projects, mutations]);
-  const owed = useMemo(
-    () => allocationShortfall(calculateMonthlyOmzetDistributions(today.getFullYear(), projects, expenses, mutations), today.getMonth()),
-    [projects, expenses, mutations, today]
-  );
+  const owed = useMemo(() => belumDibagi(data), [data]);
 
   const pipeline = useMemo(() => projects.filter(p => PROSPECT_DEALS.includes(p.dealStatus)), [projects]);
   const pipelineValue = pipeline.reduce((sum, p) => sum + (p.totalFinal || p.totalAwal || p.basePrice || 0), 0);
 
-  const thisMonth = useMemo(() => {
-    const reports = calculateMonthlyFinancialReports(today.getFullYear(), projects, expenses);
-    return reports[today.getMonth()];
-  }, [projects, expenses, today]);
+  const thisMonth = useMemo(() => rekapTahun(today.getFullYear(), data)[today.getMonth()], [data, today]);
   const outstanding = active.filter(p => !isProspect(p)).reduce((sum, p) => sum + Math.max(0, p.sisaTagihanTotal || 0), 0);
 
   const moneyActions = canFinance ? escrowMoves.length + (owed.gaji > 0 ? 1 : 0) + (owed.laba > 0 ? 1 : 0) : 0;
@@ -139,24 +132,24 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ projects, expenses, 
             {[
               {
                 label: 'Kas masuk',
-                value: thisMonth?.totalKasMasukCashBasis || 0,
+                value: thisMonth?.kasMasuk || 0,
                 hint: 'DP & pelunasan diterima',
-                info: 'Uang klien yang benar-benar diterima bulan ini (DP, pelunasan 1, pelunasan akhir), dihitung dari tanggal bayarnya. Angka ini yang dibagi 50% operasional, 30% gaji founder, 20% laba.'
+                info: 'Uang klien yang benar-benar diterima bulan ini (DP, pelunasan 1, pelunasan akhir), dihitung dari tanggal bayarnya. Belum tentu untung: DP adalah titipan sampai acaranya selesai.'
               },
               {
                 label: 'Nilai event',
-                value: thisMonth?.totalNilaiKontrakAkrual || 0,
-                hint: `${thisMonth?.projectEventTerlaksana || 0} event bulan ini`,
+                value: thisMonth?.nilaiEvent || 0,
+                hint: `${thisMonth?.event || 0} event bulan ini`,
                 info: 'Total nilai kontrak event deal yang tanggal acaranya jatuh di bulan ini, sudah dibayar lunas atau belum.'
               },
               {
-                label: 'Laba akrual',
-                value: thisMonth?.labaAkrual || 0,
+                label: 'Laba',
+                value: thisMonth?.laba || 0,
                 hint:
-                  thisMonth && thisMonth.totalNilaiKontrakAkrual > 0
-                    ? `Margin ${Math.round((thisMonth.labaAkrual / thisMonth.totalNilaiKontrakAkrual) * 100)}%`
+                  thisMonth && thisMonth.nilaiEvent > 0
+                    ? `Margin ${Math.round((thisMonth.laba / thisMonth.nilaiEvent) * 100)}%`
                     : 'Setelah HPP & biaya ops',
-                info: 'Nilai event bulan ini dikurangi HPP event dan biaya operasional kantor. Ini untung di atas kertas, bukan saldo rekening.'
+                info: 'Nilai event bulan ini dikurangi HPP, biaya event di atas HPP, dan overhead kantor. Ini untung di atas kertas, bukan saldo rekening.'
               },
               {
                 label: 'Belum tertagih',
@@ -324,8 +317,8 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ projects, expenses, 
               <ActionGroup
                 icon={Wallet}
                 title="Pindahkan dana"
-                subtitle={`Escrow DP (acara > H-${ESCROW_DAYS}) & alokasi 30/20 tahun ini`}
-                info={`Uang klien untuk acara yang masih lebih dari ${ESCROW_DAYS} hari lagi diamankan di Escrow, lalu dikembalikan ke Operasional saat acara tinggal ≤ ${ESCROW_DAYS} hari atau batal. Kas masuk juga harus dipindah 30% ke gaji founder dan 20% ke rekening laba. Klik untuk mencatat transfernya.`}
+                subtitle={`Escrow DP (acara > H-${ESCROW_DAYS}) & bagi hasil acara yang selesai`}
+                info={`Uang klien untuk acara yang masih lebih dari ${ESCROW_DAYS} hari lagi diamankan di Escrow, lalu dikembalikan ke Operasional saat acara tinggal ≤ ${ESCROW_DAYS} hari atau batal. Setelah acara selesai dan lunas, sisa setelah semua biaya dibagi: 50% tetap di operasional, 30% gaji founder, 20% rekening laba. Klik untuk mencatat transfernya.`}
               >
                 {escrowMoves.slice(0, 5).map(h => (
                   <ActionRow
@@ -340,7 +333,7 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({ projects, expenses, 
                   <ActionRow
                     onClick={() => onRecordTransfer({ dariRekening: 'OPERASIONAL', keRekening: 'TIM INTERNAL', kategori: 'Gaji founder', nominal: owed.gaji, keterangan: 'Gaji founder 30%' })}
                     label="Gaji founder 30%"
-                    meta="Belum dibayarkan dari kas masuk"
+                    meta="Dari sisa acara yang sudah selesai"
                     value={formatCurrencyIDR(owed.gaji)}
                   />
                 )}
